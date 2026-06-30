@@ -61,6 +61,14 @@ export default function ViewerScreen() {
     }
   }, []);
 
+  const handleFitToScreen = useCallback(() => {
+    viewerRef.current?.fitToScreen();
+  }, []);
+
+  const handleResetCamera = useCallback(() => {
+    viewerRef.current?.resetCamera();
+  }, []);
+
   const handleGoBack = useCallback(() => {
     router.back();
   }, []);
@@ -137,6 +145,16 @@ export default function ViewerScreen() {
           icon={settings.showGrid ? "grid" : "grid-outline"}
           onPress={() => updateSetting("showGrid", !settings.showGrid)}
           active={settings.showGrid}
+          size={20}
+        />
+        <IconButton
+          icon="resize"
+          onPress={handleFitToScreen}
+          size={20}
+        />
+        <IconButton
+          icon="locate-outline"
+          onPress={handleResetCamera}
           size={20}
         />
         <IconButton

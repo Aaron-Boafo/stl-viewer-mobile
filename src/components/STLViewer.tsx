@@ -3,7 +3,6 @@ import { View, PanResponder, StyleSheet, LayoutChangeEvent, PixelRatio } from "r
 import { GLView, ExpoWebGLRenderingContext, SnapshotOptions } from "expo-gl";
 import { Renderer } from "expo-three";
 import * as THREE from "three";
-import { File, Paths } from "expo-file-system";
 import { ViewerSettings } from "../types";
 
 interface STLViewerProps {
@@ -13,6 +12,8 @@ interface STLViewerProps {
 
 export interface STLViewerHandle {
   takeScreenshot: () => Promise<string | null>;
+  fitToScreen: () => void;
+  resetCamera: () => void;
 }
 
 export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
@@ -40,21 +41,6 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       isPanning: false,
     });
 
-    useImperativeHandle(ref, () => ({
-      takeScreenshot: async () => {
-        try {
-          const opts: SnapshotOptions = { format: "png" };
-          const snapshot = await glViewRef.current?.takeSnapshotAsync(opts);
-          if (snapshot?.localUri) {
-            return snapshot.localUri;
-          }
-          return null;
-        } catch {
-          return null;
-        }
-      },
-    }));
-
     const updateCameraPosition = useCallback(() => {
       const { theta, phi, radius, target } = orbitState.current;
       const camera = cameraRef.current;
@@ -71,11 +57,11 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
     }, []);
 
-    const resetView = useCallback(() => {
+    const resetView = useCallback((customRadius?: number) => {
       orbitState.current = {
         theta: Math.PI / 4,
         phi: Math.PI / 4,
-        radius: 100,
+        radius: customRadius ?? 100,
         target: new THREE.Vector3(0, 0, 0),
         lastTouch: { x: 0, y: 0 },
         lastPinchDist: 0,
@@ -83,6 +69,54 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       };
       updateCameraPosition();
     }, [updateCameraPosition]);
+
+    const fitToScreen = useCallback(() => {
+      const mesh = modelRef.current;
+      if (!mesh) return;
+
+      const bbox = new THREE.Box3().setFromObject(mesh);
+      const size = new THREE.Vector3();
+      bbox.getSize(size);
+      const maxDim = Math.max(size.x, size.y, size.z);
+      if (maxDim === 0) return;
+
+      const camera = cameraRef.current;
+      if (!camera) return;
+
+      const vFov = camera instanceof THREE.PerspectiveCamera
+        ? (camera.fov * Math.PI) / 180
+        : 0.5;
+      const distance = maxDim / (2 * Math.tan(vFov / 2));
+      const fitRadius = Math.max(distance * 1.5, 5);
+
+      orbitState.current.radius = fitRadius;
+      orbitState.current.target.set(0, 0, 0);
+
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.near = Math.max(fitRadius / 100, 0.01);
+        camera.far = Math.max(fitRadius * 10, 100);
+        camera.updateProjectionMatrix();
+      }
+
+      updateCameraPosition();
+    }, [updateCameraPosition]);
+
+    useImperativeHandle(ref, () => ({
+      takeScreenshot: async () => {
+        try {
+          const opts: SnapshotOptions = { format: "png" };
+          const snapshot = await glViewRef.current?.takeSnapshotAsync(opts);
+          if (snapshot?.localUri) {
+            return snapshot.localUri;
+          }
+          return null;
+        } catch {
+          return null;
+        }
+      },
+      fitToScreen,
+      resetCamera: () => resetView(orbitState.current.radius),
+    }));
 
     const panResponder = useRef(
       PanResponder.create({
@@ -216,11 +250,10 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       const size = new THREE.Vector3();
       bbox.getSize(size);
       const maxDim = Math.max(size.x, size.y, size.z);
-      const fitRadius = maxDim * 1.5;
+      const fitRadius = Math.max(maxDim * 1.5, 10);
 
-      orbitState.current.radius = Math.max(fitRadius, 10);
-      orbitState.current.target.set(0, 0, 0);
-      resetView();
+      resetView(fitRadius);
+
       scene.add(mesh);
       modelRef.current = mesh;
 
@@ -235,7 +268,12 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         edgesRef.current = edges;
       }
 
-      updateCameraPosition();
+      const camera = cameraRef.current;
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.near = Math.max(fitRadius / 100, 0.01);
+        camera.far = Math.max(fitRadius * 10, 100);
+        camera.updateProjectionMatrix();
+      }
     }, [geometry, settings, resetView, updateCameraPosition]);
 
     const buildGrid = useCallback(() => {
