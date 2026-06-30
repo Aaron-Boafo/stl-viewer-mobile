@@ -413,7 +413,6 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       const scene = sceneRef.current;
       if (modelRef.current) {
         if (scene) scene.remove(modelRef.current);
-        modelRef.current.geometry.dispose();
         if (Array.isArray(modelRef.current.material)) {
           modelRef.current.material.forEach((m) => m.dispose());
         } else {
@@ -427,7 +426,6 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         edgesRef.current = null;
       }
 
-      // Dispose debug helpers
       if (boxHelperRef.current) {
         if (scene) scene.remove(boxHelperRef.current);
         boxHelperRef.current = null;
@@ -463,8 +461,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
           rendererRef.current.dispose();
         }
         disposeMesh();
+        if (geometry) geometry.dispose();
       };
-    }, []);
+    }, [geometry]);
     const buildModel = useCallback(() => {
       const scene = sceneRef.current;
       if (!scene) return;

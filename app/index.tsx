@@ -74,8 +74,13 @@ export default function HomeScreen() {
           </View>
           <Text style={styles.title}>STL Pro</Text>
         </View>
-        <View onTouchEnd={() => router.push("/settings")} style={styles.settingsButton}>
-          <Ionicons name="settings-outline" size={22} color="#e4e4e7" />
+        <View style={styles.headerButtons}>
+          <View onTouchEnd={() => router.push("/tutorial")} style={styles.headerButton}>
+            <Ionicons name="help-circle-outline" size={22} color="#e4e4e7" />
+          </View>
+          <View onTouchEnd={() => router.push("/settings")} style={styles.headerButton}>
+            <Ionicons name="settings-outline" size={22} color="#e4e4e7" />
+          </View>
         </View>
       </View>
 
@@ -227,7 +232,11 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#e4e4e7",
   },
-  settingsButton: {
+  headerButtons: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  headerButton: {
     width: 44,
     height: 44,
     borderRadius: 14,
