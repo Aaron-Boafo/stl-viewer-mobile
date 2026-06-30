@@ -19,8 +19,15 @@ export interface STLViewerHandle {
   focusOnModel: () => void;
 }
 
+// ─── Default orbit angles ──────────────────────────────────────────
+const DEFAULT_THETA = Math.PI / 4;
+const DEFAULT_PHI = Math.PI / 4;
+const DEFAULT_FOV = 50;
+const FIT_PADDING = 1.3; // 30 % padding around bounding sphere
+
 export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
   ({ geometry, settings }, ref) => {
+    // ── Three.js scene objects ─────────────────────────────────────
     const sceneRef = useRef<THREE.Scene | null>(null);
     const cameraRef = useRef<THREE.PerspectiveCamera | THREE.OrthographicCamera | null>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -30,24 +37,34 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     const axesRef = useRef<THREE.AxesHelper | null>(null);
     const glViewRef = useRef<GLView>(null);
     const rafRef = useRef<number>(0);
-    const lastTouchCount = useRef(0);
-    const lastTapRef = useRef(0);
+
+    // ── Debug helpers ──────────────────────────────────────────────
     const boxHelperRef = useRef<THREE.BoxHelper | null>(null);
     const sphereHelperRef = useRef<THREE.Mesh | null>(null);
     const originHelperRef = useRef<THREE.Mesh | null>(null);
 
+    // ── Layout dimensions ──────────────────────────────────────────
     const [width, setWidth] = useState(0);
     const [height, setHeight] = useState(0);
     const dimsRef = useRef({ width: 0, height: 0 });
-    const sceneReadyRef = useRef(false);
+
+    // ── Fit-pending flag: ensures we fit after BOTH GL + layout are ready
+    const needsFitRef = useRef(false);
+
+    // ── Touch tracking ─────────────────────────────────────────────
+    const lastTouchCount = useRef(0);
+    const lastTapRef = useRef(0);
+
+    // ── Debug HUD state ────────────────────────────────────────────
     const [debugInfo, setDebugInfo] = useState({
       cameraPos: { x: 0, y: 0, z: 0 },
       targetPos: { x: 0, y: 0, z: 0 },
     });
 
+    // ── Orbit state (mutable ref, not React state) ─────────────────
     const orbitState = useRef({
-      theta: Math.PI / 4,
-      phi: Math.PI / 4,
+      theta: DEFAULT_THETA,
+      phi: DEFAULT_PHI,
       radius: 100,
       target: new THREE.Vector3(0, 0, 0),
       lastTouch: { x: 0, y: 0 },
@@ -55,11 +72,15 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       isPanning: false,
     });
 
+    // ═══════════════════════════════════════════════════════════════
+    //  CAMERA POSITIONING
+    // ═══════════════════════════════════════════════════════════════
     const updateCameraPosition = useCallback(() => {
       const { theta, phi, radius, target } = orbitState.current;
       const camera = cameraRef.current;
       if (!camera) return;
 
+      // Spherical → Cartesian, offset by orbit target
       const x = target.x + radius * Math.sin(phi) * Math.cos(theta);
       const y = target.y + radius * Math.cos(phi);
       const z = target.z + radius * Math.sin(phi) * Math.sin(theta);
@@ -67,6 +88,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       camera.position.set(x, y, z);
       camera.lookAt(target);
 
+      // Update projection
       const { width: w, height: h } = dimsRef.current;
       const aspect = Math.max(w / Math.max(h, 1), 0.01);
 
@@ -74,10 +96,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         camera.aspect = aspect;
         camera.updateProjectionMatrix();
       } else if (camera instanceof THREE.OrthographicCamera) {
-        const fov = 50;
-        const visibleHeight = 2 * radius * Math.tan((fov * Math.PI) / 360);
+        const vFov = DEFAULT_FOV;
+        const visibleHeight = 2 * radius * Math.tan((vFov * Math.PI) / 360);
         const visibleWidth = visibleHeight * aspect;
-
         camera.left = -visibleWidth / 2;
         camera.right = visibleWidth / 2;
         camera.top = visibleHeight / 2;
@@ -85,6 +106,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         camera.updateProjectionMatrix();
       }
 
+      // Debug HUD
       if (settings.showDebug) {
         setDebugInfo({
           cameraPos: {
@@ -101,11 +123,12 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
     }, [settings.showDebug]);
 
+    // ═══════════════════════════════════════════════════════════════
+    //  MODEL METRICS
+    // ═══════════════════════════════════════════════════════════════
     const getModelMaxDim = useCallback(() => {
       if (!geometry) return 50;
-      if (!geometry.boundingBox) {
-        geometry.computeBoundingBox();
-      }
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
       const size = new THREE.Vector3();
       geometry.boundingBox!.getSize(size);
       return Math.max(size.x, size.y, size.z) || 50;
@@ -118,169 +141,179 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       return `${size.x.toFixed(1)} x ${size.y.toFixed(1)} x ${size.z.toFixed(1)}`;
     }, [geometry]);
 
+    // ═══════════════════════════════════════════════════════════════
+    //  DEBUG HELPERS
+    // ═══════════════════════════════════════════════════════════════
     const buildDebugHelpers = useCallback(() => {
       const scene = sceneRef.current;
       if (!scene) return;
 
-      // Clean up previous debug helpers
-      if (boxHelperRef.current) {
-        scene.remove(boxHelperRef.current);
-        boxHelperRef.current = null;
-      }
+      // Tear down old helpers
+      if (boxHelperRef.current) { scene.remove(boxHelperRef.current); boxHelperRef.current = null; }
       if (sphereHelperRef.current) {
         scene.remove(sphereHelperRef.current);
         sphereHelperRef.current.geometry.dispose();
-        if (Array.isArray(sphereHelperRef.current.material)) {
-          sphereHelperRef.current.material.forEach((m) => m.dispose());
-        } else {
-          sphereHelperRef.current.material.dispose();
-        }
+        (sphereHelperRef.current.material as THREE.Material).dispose();
         sphereHelperRef.current = null;
       }
       if (originHelperRef.current) {
         scene.remove(originHelperRef.current);
         originHelperRef.current.geometry.dispose();
-        if (Array.isArray(originHelperRef.current.material)) {
-          originHelperRef.current.material.forEach((m) => m.dispose());
-        } else {
-          originHelperRef.current.material.dispose();
-        }
+        (originHelperRef.current.material as THREE.Material).dispose();
         originHelperRef.current = null;
       }
 
       if (settings.showDebug && modelRef.current && geometry) {
-        // 1. Bounding Box Helper (Green wireframe box)
+        // Bounding box (emerald wireframe)
         const boxHelper = new THREE.BoxHelper(modelRef.current, 0x22c55e);
         scene.add(boxHelper);
         boxHelperRef.current = boxHelper;
 
-        // 2. Bounding Sphere Helper (Muted wireframe sphere)
-        if (!geometry.boundingSphere) {
-          geometry.computeBoundingSphere();
-        }
-        const sphere = geometry.boundingSphere!;
-        const sphereGeom = new THREE.SphereGeometry(sphere.radius || 1, 16, 16);
-        const sphereMat = new THREE.MeshBasicMaterial({
-          color: 0x71717a,
-          wireframe: true,
-          transparent: true,
-          opacity: 0.15,
+        // Bounding sphere (muted wireframe)
+        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        const bSphere = geometry.boundingSphere!;
+        const sGeom = new THREE.SphereGeometry(bSphere.radius || 1, 16, 16);
+        const sMat = new THREE.MeshBasicMaterial({
+          color: 0x71717a, wireframe: true, transparent: true, opacity: 0.15,
         });
-        const sphereMesh = new THREE.Mesh(sphereGeom, sphereMat);
-        sphereMesh.position.set(0, 0, 0); // centered at origin
-        scene.add(sphereMesh);
-        sphereHelperRef.current = sphereMesh;
+        const sMesh = new THREE.Mesh(sGeom, sMat);
+        sMesh.position.copy(bSphere.center); // should be (0,0,0)
+        scene.add(sMesh);
+        sphereHelperRef.current = sMesh;
 
-        // 3. World Origin Helper (Red solid sphere)
-        const originGeom = new THREE.SphereGeometry(Math.max(getModelMaxDim() * 0.015, 0.2), 8, 8);
-        const originMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
-        const originMesh = new THREE.Mesh(originGeom, originMat);
-        originMesh.position.set(0, 0, 0);
-        scene.add(originMesh);
-        originHelperRef.current = originMesh;
+        // World origin marker (red sphere)
+        const oGeom = new THREE.SphereGeometry(Math.max(getModelMaxDim() * 0.015, 0.2), 8, 8);
+        const oMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+        const oMesh = new THREE.Mesh(oGeom, oMat);
+        oMesh.position.set(0, 0, 0);
+        scene.add(oMesh);
+        originHelperRef.current = oMesh;
       }
     }, [settings.showDebug, geometry, getModelMaxDim]);
 
+    // ═══════════════════════════════════════════════════════════════
+    //  CENTER MODEL (translate geometry vertices to origin)
+    // ═══════════════════════════════════════════════════════════════
     const centerModel = useCallback(() => {
       if (!geometry) return;
+
+      // Compute fresh bounding box → get its centre → shift vertices
       geometry.computeBoundingBox();
       const center = new THREE.Vector3();
       geometry.boundingBox!.getCenter(center);
-      geometry.translate(-center.x, -center.y, -center.z);
+
+      // Only translate if the centre is significantly off-origin
+      if (center.lengthSq() > 0.0001) {
+        geometry.translate(-center.x, -center.y, -center.z);
+      }
+
+      // Recompute bounds after translation
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
 
-      if (modelRef.current) {
-        modelRef.current.position.set(0, 0, 0);
-      }
-      if (edgesRef.current) {
-        edgesRef.current.position.set(0, 0, 0);
-      }
+      // Reset mesh world-space position to origin
+      if (modelRef.current) modelRef.current.position.set(0, 0, 0);
+      if (edgesRef.current) edgesRef.current.position.set(0, 0, 0);
 
+      // Snap grid to bottom of model
       if (gridRef.current && settings.showGrid && geometry.boundingBox) {
         const maxDim = getModelMaxDim();
-        gridRef.current.position.y = geometry.boundingBox.min.y - (maxDim * 0.01);
+        gridRef.current.position.y = geometry.boundingBox.min.y - maxDim * 0.01;
       }
 
       buildDebugHelpers();
     }, [geometry, settings.showGrid, getModelMaxDim, buildDebugHelpers]);
 
+    // ═══════════════════════════════════════════════════════════════
+    //  FIT CAMERA TO MODEL (CAD-style "Zoom Extents")
+    // ═══════════════════════════════════════════════════════════════
     const fitCameraToModel = useCallback(() => {
-      const mesh = modelRef.current;
-      if (!mesh || !geometry) return;
+      if (!modelRef.current || !geometry) return;
+
       const { width: w, height: h } = dimsRef.current;
-      if (w === 0 || h === 0) return;
+      if (w === 0 || h === 0) {
+        // Layout isn't ready yet — mark pending so onLayout will re-call
+        needsFitRef.current = true;
+        return;
+      }
 
-      const maxDim = getModelMaxDim();
-      if (maxDim === 0) return;
+      // 1. Make sure bounding data is fresh
+      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      if (!geometry.boundingSphere) geometry.computeBoundingSphere();
 
+      const sphere = geometry.boundingSphere!;
+      const sphereRadius = sphere.radius || 1;
+
+      // 2. Camera target = sphere centre (should be ≈ (0,0,0) after centering)
+      orbitState.current.target.copy(sphere.center);
+
+      // 3. Compute ideal camera distance from FOV + sphere radius
+      const aspect = Math.max(w / Math.max(h, 1), 0.01);
+      const vFovRad = (DEFAULT_FOV * Math.PI) / 180;
+
+      let distance: number;
+      if (aspect >= 1) {
+        // Landscape or square — vertical FOV is the constraining dimension
+        distance = sphereRadius / Math.sin(vFovRad / 2);
+      } else {
+        // Portrait — horizontal FOV is narrower
+        const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+        distance = sphereRadius / Math.sin(hFovRad / 2);
+      }
+
+      const fitRadius = Math.max(distance * FIT_PADDING, 5);
+      orbitState.current.radius = fitRadius;
+
+      // 4. Set clipping planes
       const camera = cameraRef.current;
       if (!camera) return;
 
-      orbitState.current.target.set(0, 0, 0);
-
-      const fov = 50;
-      const vFov = (fov * Math.PI) / 180;
-      const aspect = Math.max(w / Math.max(h, 1), 0.01);
-
-      if (!geometry.boundingSphere) {
-        geometry.computeBoundingSphere();
-      }
-      const sphere = geometry.boundingSphere!;
-      const radius = sphere.radius || (maxDim / 2);
-
-      let distance;
-      if (aspect >= 1) {
-        distance = radius / Math.sin(vFov / 2);
-      } else {
-        const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
-        distance = radius / Math.sin(hFov / 2);
-      }
-
-      const fitRadius = Math.max(distance * 1.25, 5);
-      orbitState.current.radius = fitRadius;
-
       if (camera instanceof THREE.PerspectiveCamera) {
-        camera.fov = fov;
+        camera.fov = DEFAULT_FOV;
         camera.aspect = aspect;
         camera.near = Math.max(fitRadius / 100, 0.01);
         camera.far = Math.max(fitRadius * 10, 100);
         camera.updateProjectionMatrix();
       } else if (camera instanceof THREE.OrthographicCamera) {
-        camera.near = Math.max(fitRadius / 100, 0.01);
-        camera.far = Math.max(fitRadius * 10, 100);
-
-        const visibleHeight = 2 * fitRadius * Math.tan((fov * Math.PI) / 360);
+        const visibleHeight = 2 * fitRadius * Math.tan(vFovRad / 2);
         const visibleWidth = visibleHeight * aspect;
         camera.left = -visibleWidth / 2;
         camera.right = visibleWidth / 2;
         camera.top = visibleHeight / 2;
         camera.bottom = -visibleHeight / 2;
+        camera.near = Math.max(fitRadius / 100, 0.01);
+        camera.far = Math.max(fitRadius * 10, 100);
         camera.updateProjectionMatrix();
       }
 
+      // 5. Apply camera position
       updateCameraPosition();
-    }, [geometry, getModelMaxDim, updateCameraPosition]);
 
+      needsFitRef.current = false;
+    }, [geometry, updateCameraPosition]);
+
+    // ── Convenience wrappers ───────────────────────────────────────
     const resetCamera = useCallback(() => {
-      orbitState.current.theta = Math.PI / 4;
-      orbitState.current.phi = Math.PI / 4;
+      orbitState.current.theta = DEFAULT_THETA;
+      orbitState.current.phi = DEFAULT_PHI;
+      orbitState.current.target.set(0, 0, 0);
       fitCameraToModel();
     }, [fitCameraToModel]);
 
     const focusOnModel = useCallback(() => {
+      orbitState.current.target.set(0, 0, 0);
       fitCameraToModel();
     }, [fitCameraToModel]);
 
+    // ═══════════════════════════════════════════════════════════════
+    //  IMPERATIVE HANDLE (exposed to parent via ref)
+    // ═══════════════════════════════════════════════════════════════
     useImperativeHandle(ref, () => ({
       takeScreenshot: async () => {
         try {
           const opts: SnapshotOptions = { format: "png" };
           const snapshot = await glViewRef.current?.takeSnapshotAsync(opts);
-          if (snapshot?.localUri) {
-            return snapshot.localUri;
-          }
-          return null;
+          return snapshot?.localUri ?? null;
         } catch {
           return null;
         }
@@ -292,6 +325,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       focusOnModel,
     }));
 
+    // ═══════════════════════════════════════════════════════════════
+    //  PAN RESPONDER (touch gestures)
+    // ═══════════════════════════════════════════════════════════════
     const panResponder = useRef(
       PanResponder.create({
         onStartShouldSetPanResponder: () => true,
@@ -300,8 +336,16 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         onPanResponderGrant: (evt) => {
           const touch = evt.nativeEvent;
           const now = Date.now();
+
+          // Double-tap → reset view
           if (now - lastTapRef.current < 300) {
-            fitCameraToModel();
+            // Use refs directly to avoid stale closure
+            orbitState.current.theta = DEFAULT_THETA;
+            orbitState.current.phi = DEFAULT_PHI;
+            orbitState.current.target.set(0, 0, 0);
+            // We can't call fitCameraToModel from a static PanResponder,
+            // so we replicate the essential camera update here.
+            doFitCamera();
           }
           lastTapRef.current = now;
 
@@ -315,7 +359,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
           const touchCount = touches.length;
 
-          // Prevent delta jump when adding/removing fingers
+          // Prevent delta-jump when finger count changes
           if (touchCount !== lastTouchCount.current) {
             if (touchCount === 1) {
               const touch = touches[0];
@@ -327,13 +371,17 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
                 x: (t1.pageX + t2.pageX) / 2,
                 y: (t1.pageY + t2.pageY) / 2,
               };
-              orbitState.current.lastPinchDist = Math.hypot(t2.pageX - t1.pageX, t2.pageY - t1.pageY);
+              orbitState.current.lastPinchDist = Math.hypot(
+                t2.pageX - t1.pageX,
+                t2.pageY - t1.pageY
+              );
             }
             lastTouchCount.current = touchCount;
             return;
           }
 
-          if (touches.length === 1) {
+          if (touchCount === 1) {
+            // ── Single finger = Orbit ──
             const touch = touches[0];
             const dx = touch.pageX - orbitState.current.lastTouch.x;
             const dy = touch.pageY - orbitState.current.lastTouch.y;
@@ -344,19 +392,21 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
               Math.min(Math.PI - 0.1, orbitState.current.phi + dy * 0.008)
             );
             orbitState.current.lastTouch = { x: touch.pageX, y: touch.pageY };
-            updateCameraPosition();
-          } else if (touches.length === 2) {
+            doUpdateCamera();
+          } else if (touchCount === 2) {
             const t1 = touches[0];
             const t2 = touches[1];
+
+            // ── Two-finger drag = Pan ──
             const dx = (t1.pageX + t2.pageX) / 2 - orbitState.current.lastTouch.x;
             const dy = (t1.pageY + t2.pageY) / 2 - orbitState.current.lastTouch.y;
 
             const camera = cameraRef.current;
             if (camera) {
-              // Calculate dynamic screen-space panning factor so model moves exactly with fingers
               let panningSpeed = 0.05;
               const currentRadius = orbitState.current.radius;
               const currentHeight = dimsRef.current.height || 1;
+
               if (camera instanceof THREE.PerspectiveCamera) {
                 const fovInRad = (camera.fov * Math.PI) / 180;
                 const visibleHeight = 2 * currentRadius * Math.tan(fovInRad / 2);
@@ -368,20 +418,19 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
               const dir = new THREE.Vector3();
               camera.getWorldDirection(dir);
-              const right = new THREE.Vector3();
-              right.crossVectors(camera.up, dir).normalize();
-              const up = new THREE.Vector3();
-              up.crossVectors(dir, right).normalize();
+              const right = new THREE.Vector3().crossVectors(camera.up, dir).normalize();
+              const up = new THREE.Vector3().crossVectors(dir, right).normalize();
 
-              orbitState.current.target.add(right.multiplyScalar(-dx * panningSpeed));
+              orbitState.current.target.add(right.multiplyScalar(dx * panningSpeed));
               orbitState.current.target.add(up.multiplyScalar(dy * panningSpeed));
-              updateCameraPosition();
+              doUpdateCamera();
             }
 
+            // ── Two-finger pinch = Zoom ──
             const dist = Math.hypot(t2.pageX - t1.pageX, t2.pageY - t1.pageY);
             if (orbitState.current.lastPinchDist > 0) {
               const scale = orbitState.current.lastPinchDist / dist;
-              const maxDim = getModelMaxDim();
+              const maxDim = getMaxDimDirect();
               const minRadius = Math.max(maxDim * 0.05, 0.1);
               const maxRadius = Math.max(maxDim * 10, 500);
 
@@ -389,7 +438,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
                 minRadius,
                 Math.min(maxRadius, orbitState.current.radius * scale)
               );
-              updateCameraPosition();
+              doUpdateCamera();
             }
             orbitState.current.lastPinchDist = dist;
             orbitState.current.lastTouch = {
@@ -413,8 +462,105 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       })
     ).current;
 
+    // ── Direct ref-based helpers for PanResponder (avoid stale closures) ──
+    function doUpdateCamera() {
+      const { theta, phi, radius, target } = orbitState.current;
+      const camera = cameraRef.current;
+      if (!camera) return;
+
+      const x = target.x + radius * Math.sin(phi) * Math.cos(theta);
+      const y = target.y + radius * Math.cos(phi);
+      const z = target.z + radius * Math.sin(phi) * Math.sin(theta);
+
+      camera.position.set(x, y, z);
+      camera.lookAt(target);
+
+      const { width: w, height: h } = dimsRef.current;
+      const aspect = Math.max(w / Math.max(h, 1), 0.01);
+
+      if (camera instanceof THREE.PerspectiveCamera) {
+        camera.aspect = aspect;
+        camera.updateProjectionMatrix();
+      } else if (camera instanceof THREE.OrthographicCamera) {
+        const visibleHeight = 2 * radius * Math.tan((DEFAULT_FOV * Math.PI) / 360);
+        const visibleWidth = visibleHeight * aspect;
+        camera.left = -visibleWidth / 2;
+        camera.right = visibleWidth / 2;
+        camera.top = visibleHeight / 2;
+        camera.bottom = -visibleHeight / 2;
+        camera.updateProjectionMatrix();
+      }
+    }
+
+    function doFitCamera() {
+      const mesh = modelRef.current;
+      const geom = mesh?.geometry;
+      if (!mesh || !geom) return;
+
+      const { width: w, height: h } = dimsRef.current;
+      if (w === 0 || h === 0) return;
+
+      if (!geom.boundingSphere) geom.computeBoundingSphere();
+      const sphere = geom.boundingSphere!;
+      const sphereRadius = sphere.radius || 1;
+
+      orbitState.current.target.copy(sphere.center);
+
+      const aspect = Math.max(w / Math.max(h, 1), 0.01);
+      const vFovRad = (DEFAULT_FOV * Math.PI) / 180;
+
+      let distance: number;
+      if (aspect >= 1) {
+        distance = sphereRadius / Math.sin(vFovRad / 2);
+      } else {
+        const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
+        distance = sphereRadius / Math.sin(hFovRad / 2);
+      }
+
+      orbitState.current.radius = Math.max(distance * FIT_PADDING, 5);
+
+      const camera = cameraRef.current;
+      if (camera) {
+        const fitR = orbitState.current.radius;
+        if (camera instanceof THREE.PerspectiveCamera) {
+          camera.fov = DEFAULT_FOV;
+          camera.aspect = aspect;
+          camera.near = Math.max(fitR / 100, 0.01);
+          camera.far = Math.max(fitR * 10, 100);
+          camera.updateProjectionMatrix();
+        } else if (camera instanceof THREE.OrthographicCamera) {
+          const visH = 2 * fitR * Math.tan(vFovRad / 2);
+          const visW = visH * aspect;
+          camera.left = -visW / 2;
+          camera.right = visW / 2;
+          camera.top = visH / 2;
+          camera.bottom = -visH / 2;
+          camera.near = Math.max(fitR / 100, 0.01);
+          camera.far = Math.max(fitR * 10, 100);
+          camera.updateProjectionMatrix();
+        }
+      }
+
+      doUpdateCamera();
+    }
+
+    function getMaxDimDirect(): number {
+      const mesh = modelRef.current;
+      if (!mesh) return 50;
+      const geom = mesh.geometry;
+      if (!geom) return 50;
+      if (!geom.boundingBox) geom.computeBoundingBox();
+      const size = new THREE.Vector3();
+      geom.boundingBox!.getSize(size);
+      return Math.max(size.x, size.y, size.z) || 50;
+    }
+
+    // ═══════════════════════════════════════════════════════════════
+    //  DISPOSE MESH
+    // ═══════════════════════════════════════════════════════════════
     const disposeMesh = () => {
       const scene = sceneRef.current;
+
       if (modelRef.current) {
         if (scene) scene.remove(modelRef.current);
         if (Array.isArray(modelRef.current.material)) {
@@ -430,44 +576,37 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         edgesRef.current = null;
       }
 
-      if (boxHelperRef.current) {
-        if (scene) scene.remove(boxHelperRef.current);
-        boxHelperRef.current = null;
-      }
+      // Debug helpers
+      if (boxHelperRef.current) { if (scene) scene.remove(boxHelperRef.current); boxHelperRef.current = null; }
       if (sphereHelperRef.current) {
         if (scene) scene.remove(sphereHelperRef.current);
         sphereHelperRef.current.geometry.dispose();
-        if (Array.isArray(sphereHelperRef.current.material)) {
-          sphereHelperRef.current.material.forEach((m) => m.dispose());
-        } else {
-          sphereHelperRef.current.material.dispose();
-        }
+        (sphereHelperRef.current.material as THREE.Material).dispose();
         sphereHelperRef.current = null;
       }
       if (originHelperRef.current) {
         if (scene) scene.remove(originHelperRef.current);
         originHelperRef.current.geometry.dispose();
-        if (Array.isArray(originHelperRef.current.material)) {
-          originHelperRef.current.material.forEach((m) => m.dispose());
-        } else {
-          originHelperRef.current.material.dispose();
-        }
+        (originHelperRef.current.material as THREE.Material).dispose();
         originHelperRef.current = null;
       }
     };
 
+    // ═══════════════════════════════════════════════════════════════
+    //  CLEANUP ON UNMOUNT
+    // ═══════════════════════════════════════════════════════════════
     useEffect(() => {
       return () => {
-        if (rafRef.current) {
-          cancelAnimationFrame(rafRef.current);
-        }
-        if (rendererRef.current) {
-          rendererRef.current.dispose();
-        }
+        if (rafRef.current) cancelAnimationFrame(rafRef.current);
+        if (rendererRef.current) rendererRef.current.dispose();
         disposeMesh();
         if (geometry) geometry.dispose();
       };
     }, [geometry]);
+
+    // ═══════════════════════════════════════════════════════════════
+    //  BUILD MODEL
+    // ═══════════════════════════════════════════════════════════════
     const buildModel = useCallback(() => {
       const scene = sceneRef.current;
       if (!scene) return;
@@ -475,11 +614,20 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       disposeMesh();
       if (!geometry) return;
 
-      // 1. Center the geometry vertices around the local origin
-      geometry.center();
+      // ─── Step 1–3: Center the geometry at the world origin ───────
+      geometry.computeBoundingBox();
+      const center = new THREE.Vector3();
+      geometry.boundingBox!.getCenter(center);
+
+      if (center.lengthSq() > 0.0001) {
+        geometry.translate(-center.x, -center.y, -center.z);
+      }
+
+      // ─── Step 4: Recompute bounds after centering ────────────────
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
 
+      // ─── Create mesh and place at origin ─────────────────────────
       const material = new THREE.MeshPhongMaterial({
         color: new THREE.Color(settings.modelColor),
         wireframe: settings.wireframe,
@@ -489,10 +637,10 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(0, 0, 0);
-
       scene.add(mesh);
       modelRef.current = mesh;
 
+      // ─── Optional edge lines ─────────────────────────────────────
       if (settings.showEdges && !settings.wireframe) {
         const edgesGeom = new THREE.EdgesGeometry(geometry, 15);
         const edgesMat = new THREE.LineBasicMaterial({
@@ -504,7 +652,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         edgesRef.current = edges;
       }
 
-      // Dynamic light positioning based on model dimensions
+      // ─── Position lights relative to model size ──────────────────
       const maxDim = getModelMaxDim();
       scene.traverse((child) => {
         if (child instanceof THREE.SpotLight) {
@@ -514,58 +662,78 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         }
       });
 
-      // Reset orbit angles and fit camera — modelRef is already set so this works
-      orbitState.current.theta = Math.PI / 4;
-      orbitState.current.phi = Math.PI / 4;
-      fitCameraToModel();
+      // ─── Steps 5–7: Reset orbit and fit camera ──────────────────
+      orbitState.current.theta = DEFAULT_THETA;
+      orbitState.current.phi = DEFAULT_PHI;
+      orbitState.current.target.set(0, 0, 0);
+
+      // If layout dimensions are available, fit now; otherwise mark pending
+      const { width: w, height: h } = dimsRef.current;
+      if (w > 0 && h > 0) {
+        fitCameraToModel();
+      } else {
+        needsFitRef.current = true;
+      }
 
       buildDebugHelpers();
-    }, [geometry, settings, fitCameraToModel, getModelMaxDim, buildDebugHelpers]);
+    }, [geometry, settings.modelColor, settings.wireframe, settings.showEdges, fitCameraToModel, getModelMaxDim, buildDebugHelpers]);
 
+    // ═══════════════════════════════════════════════════════════════
+    //  BUILD GRID
+    // ═══════════════════════════════════════════════════════════════
     const buildGrid = useCallback(() => {
       const scene = sceneRef.current;
       if (!scene) return;
 
       if (gridRef.current) {
         scene.remove(gridRef.current);
+        gridRef.current.geometry.dispose();
+        (gridRef.current.material as THREE.Material).dispose();
         gridRef.current = null;
       }
 
       if (settings.showGrid) {
         const maxDim = getModelMaxDim();
-        const gridSize = Math.max(maxDim * 4, 20);
-        const grid = new THREE.GridHelper(gridSize, 20, "#444444", "#222222");
-        
-        // Put grid slightly below the model's bottom boundary to prevent z-fighting
-        if (geometry && geometry.boundingBox) {
-          grid.position.y = geometry.boundingBox.min.y - (maxDim * 0.01);
-        } else {
-          grid.position.y = 0;
+        const gridSize = Math.max(maxDim * 3, 10);
+        const divisions = 20;
+        const grid = new THREE.GridHelper(gridSize, divisions, 0x27272a, 0x1a1a1e);
+        (grid.material as THREE.Material).transparent = true;
+        (grid.material as THREE.Material).opacity = 0.5;
+
+        // Snap grid to bottom of bounding box
+        if (geometry?.boundingBox) {
+          grid.position.y = geometry.boundingBox.min.y - maxDim * 0.01;
         }
 
         scene.add(grid);
         gridRef.current = grid;
       }
-    }, [settings.showGrid, getModelMaxDim, geometry]);
+    }, [settings.showGrid, geometry, getModelMaxDim]);
 
+    // ═══════════════════════════════════════════════════════════════
+    //  BUILD AXES
+    // ═══════════════════════════════════════════════════════════════
     const buildAxes = useCallback(() => {
       const scene = sceneRef.current;
       if (!scene) return;
 
       if (axesRef.current) {
         scene.remove(axesRef.current);
+        axesRef.current.dispose();
         axesRef.current = null;
       }
 
       if (settings.showAxes) {
         const maxDim = getModelMaxDim();
-        const axesSize = Math.max(maxDim * 0.8, 10);
-        const axes = new THREE.AxesHelper(axesSize);
+        const axes = new THREE.AxesHelper(Math.max(maxDim, 10));
         scene.add(axes);
         axesRef.current = axes;
       }
     }, [settings.showAxes, getModelMaxDim]);
 
+    // ═══════════════════════════════════════════════════════════════
+    //  GL CONTEXT CREATION
+    // ═══════════════════════════════════════════════════════════════
     const onContextCreate = useCallback(
       async (gl: ExpoWebGLRenderingContext) => {
         const renderer = new Renderer({ gl });
@@ -578,13 +746,15 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         scene.background = new THREE.Color(settings.backgroundColor);
         sceneRef.current = scene;
 
+        // Create camera with current dimensions (may be 0 initially)
         const { width: initW, height: initH } = dimsRef.current;
         const safeAspect = Math.max(initW / Math.max(initH, 1), 0.01);
-        const camera = new THREE.PerspectiveCamera(50, safeAspect, 0.1, 2000);
+        const camera = new THREE.PerspectiveCamera(DEFAULT_FOV, safeAspect, 0.1, 2000);
         camera.position.set(50, 50, 50);
         camera.lookAt(0, 0, 0);
         cameraRef.current = camera;
 
+        // Lights
         const ambientLight = new THREE.AmbientLight(0xffffff, settings.intensity / 2);
         scene.add(ambientLight);
 
@@ -603,6 +773,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         buildAxes();
         buildModel();
 
+        // Render loop
         const animate = () => {
           rafRef.current = requestAnimationFrame(animate);
           const currentCamera = cameraRef.current;
@@ -611,54 +782,45 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
             gl.endFrameEXP();
           }
         };
-
         animate();
       },
       [settings.backgroundColor, settings.intensity, buildGrid, buildAxes, buildModel]
     );
 
-    useEffect(() => {
-      buildModel();
-    }, [geometry, settings.wireframe, settings.showEdges, settings.modelColor, buildModel]);
+    // ═══════════════════════════════════════════════════════════════
+    //  REACTIVE EFFECTS
+    // ═══════════════════════════════════════════════════════════════
 
-    useEffect(() => {
-      buildGrid();
-    }, [settings.showGrid, buildGrid]);
+    // Rebuild model when geometry or visual settings change
+    useEffect(() => { buildModel(); }, [geometry, settings.wireframe, settings.showEdges, settings.modelColor, buildModel]);
 
-    useEffect(() => {
-      buildAxes();
-    }, [settings.showAxes, buildAxes]);
+    // Rebuild grid/axes when toggled
+    useEffect(() => { buildGrid(); }, [settings.showGrid, buildGrid]);
+    useEffect(() => { buildAxes(); }, [settings.showAxes, buildAxes]);
+    useEffect(() => { buildDebugHelpers(); }, [settings.showDebug, buildDebugHelpers]);
 
-    useEffect(() => {
-      buildDebugHelpers();
-    }, [settings.showDebug, buildDebugHelpers]);
-
+    // Background colour
     useEffect(() => {
       if (sceneRef.current) {
         sceneRef.current.background = new THREE.Color(settings.backgroundColor);
       }
     }, [settings.backgroundColor]);
 
+    // Light intensity
     useEffect(() => {
       const scene = sceneRef.current;
       if (!scene) return;
-
       const lights: THREE.Light[] = [];
-      scene.traverse((child) => {
-        if ((child as THREE.Light).isLight) lights.push(child as THREE.Light);
-      });
-
+      scene.traverse((child) => { if ((child as THREE.Light).isLight) lights.push(child as THREE.Light); });
       if (lights.length >= 2) {
         (lights[0] as THREE.AmbientLight).intensity = settings.intensity / 2;
-        if (lights[1] instanceof THREE.SpotLight) {
-          lights[1].intensity = settings.intensity;
-        }
+        if (lights[1] instanceof THREE.SpotLight) lights[1].intensity = settings.intensity;
       }
     }, [settings.intensity]);
 
+    // Camera type switch (perspective ↔ orthographic)
     useEffect(() => {
       if (!cameraRef.current) return;
-
       const isOrtho = settings.orthographic;
       const current = cameraRef.current;
       const { width: w, height: h } = dimsRef.current;
@@ -670,7 +832,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         orthoCam.lookAt(orbitState.current.target);
         cameraRef.current = orthoCam;
       } else if (!isOrtho && current instanceof THREE.OrthographicCamera) {
-        const perspCam = new THREE.PerspectiveCamera(50, safeAspect, 0.1, 2000);
+        const perspCam = new THREE.PerspectiveCamera(DEFAULT_FOV, safeAspect, 0.1, 2000);
         perspCam.position.copy(current.position);
         perspCam.lookAt(orbitState.current.target);
         cameraRef.current = perspCam;
@@ -679,6 +841,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       updateCameraPosition();
     }, [settings.orthographic, updateCameraPosition]);
 
+    // ═══════════════════════════════════════════════════════════════
+    //  LAYOUT HANDLER
+    // ═══════════════════════════════════════════════════════════════
     const onLayout = useCallback((e: LayoutChangeEvent) => {
       const { width: w, height: h } = e.nativeEvent.layout;
       dimsRef.current = { width: w, height: h };
@@ -688,21 +853,20 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       if (rendererRef.current) {
         rendererRef.current.setSize(w, h);
       }
-      if (cameraRef.current) {
-        if (cameraRef.current instanceof THREE.PerspectiveCamera) {
-          cameraRef.current.aspect = w / Math.max(h, 1);
-          cameraRef.current.updateProjectionMatrix();
-        }
+      if (cameraRef.current instanceof THREE.PerspectiveCamera) {
+        cameraRef.current.aspect = w / Math.max(h, 1);
+        cameraRef.current.updateProjectionMatrix();
       }
 
-      if (w > 0 && h > 0 && cameraRef.current && modelRef.current && geometry) {
-        if (!sceneReadyRef.current) {
-          sceneReadyRef.current = true;
-        }
+      // If a fit was deferred because dims were 0, execute it now
+      if (w > 0 && h > 0 && needsFitRef.current && modelRef.current && geometry) {
         fitCameraToModel();
       }
     }, [fitCameraToModel, geometry]);
 
+    // ═══════════════════════════════════════════════════════════════
+    //  RENDER
+    // ═══════════════════════════════════════════════════════════════
     return (
       <View style={styles.container} onLayout={onLayout}>
         <GLView ref={glViewRef} style={styles.glView} onContextCreate={onContextCreate} />
