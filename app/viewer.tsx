@@ -63,10 +63,18 @@ export default function ViewerScreen() {
   }, []);
 
   const handleFitToScreen = useCallback(() => {
-    viewerRef.current?.fitToScreen();
+    viewerRef.current?.fitCameraToModel();
   }, []);
 
   const handleResetCamera = useCallback(() => {
+    viewerRef.current?.resetCamera();
+  }, []);
+
+  const handleCenterModel = useCallback(() => {
+    viewerRef.current?.centerModel();
+  }, []);
+
+  const handleHomeView = useCallback(() => {
     viewerRef.current?.resetCamera();
   }, []);
 
@@ -131,38 +139,56 @@ export default function ViewerScreen() {
 
       <View style={styles.bottomToolbar}>
         <IconButton
+          icon="home-outline"
+          onPress={handleHomeView}
+          size={18}
+          style={styles.bottomButton}
+        />
+        <IconButton
+          icon="resize"
+          onPress={handleFitToScreen}
+          size={18}
+          style={styles.bottomButton}
+        />
+        <IconButton
+          icon="scan-outline"
+          onPress={handleCenterModel}
+          size={18}
+          style={styles.bottomButton}
+        />
+        <IconButton
+          icon="locate-outline"
+          onPress={handleResetCamera}
+          size={18}
+          style={styles.bottomButton}
+        />
+        <IconButton
           icon={settings.wireframe ? "layers" : "layers-outline"}
           onPress={() => updateSetting("wireframe", !settings.wireframe)}
           active={settings.wireframe}
-          size={20}
+          size={18}
+          style={styles.bottomButton}
         />
         <IconButton
           icon={settings.showAxes ? "compass" : "compass-outline"}
           onPress={() => updateSetting("showAxes", !settings.showAxes)}
           active={settings.showAxes}
-          size={20}
+          size={18}
+          style={styles.bottomButton}
         />
         <IconButton
           icon={settings.showGrid ? "grid" : "grid-outline"}
           onPress={() => updateSetting("showGrid", !settings.showGrid)}
           active={settings.showGrid}
-          size={20}
-        />
-        <IconButton
-          icon="resize"
-          onPress={handleFitToScreen}
-          size={20}
-        />
-        <IconButton
-          icon="locate-outline"
-          onPress={handleResetCamera}
-          size={20}
+          size={18}
+          style={styles.bottomButton}
         />
         <IconButton
           icon={settings.orthographic ? "cube" : "cube-outline"}
           onPress={() => updateSetting("orthographic", !settings.orthographic)}
           active={settings.orthographic}
-          size={20}
+          size={18}
+          style={styles.bottomButton}
         />
       </View>
     </View>
@@ -249,6 +275,11 @@ const styles = StyleSheet.create({
     zIndex: 40,
     flexDirection: "row",
     justifyContent: "center",
-    gap: 8,
+    gap: 4,
+  },
+  bottomButton: {
+    width: 38,
+    height: 38,
+    borderRadius: 12,
   },
 });

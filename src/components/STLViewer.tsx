@@ -13,7 +13,10 @@ interface STLViewerProps {
 export interface STLViewerHandle {
   takeScreenshot: () => Promise<string | null>;
   fitToScreen: () => void;
+  fitCameraToModel: () => void;
   resetCamera: () => void;
+  centerModel: () => void;
+  focusOnModel: () => void;
 }
 
 export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
@@ -35,7 +38,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
     const [width, setWidth] = useState(0);
     const [height, setHeight] = useState(0);
-    const [hasFitted, setHasFitted] = useState(false);
+    const sceneReadyRef = useRef(false);
     const [debugInfo, setDebugInfo] = useState({
       cameraPos: { x: 0, y: 0, z: 0 },
       targetPos: { x: 0, y: 0, z: 0 },
@@ -173,22 +176,34 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
     }, [settings.showDebug, geometry, getModelMaxDim]);
 
-    const resetView = useCallback((customRadius?: number) => {
-      orbitState.current = {
-        theta: Math.PI / 4,
-        phi: Math.PI / 4,
-        radius: customRadius ?? 100,
-        target: new THREE.Vector3(0, 0, 0),
-        lastTouch: { x: 0, y: 0 },
-        lastPinchDist: 0,
-        isPanning: false,
-      };
-      updateCameraPosition();
-    }, [updateCameraPosition]);
+    const centerModel = useCallback(() => {
+      if (!geometry) return;
+      geometry.computeBoundingBox();
+      const center = new THREE.Vector3();
+      geometry.boundingBox!.getCenter(center);
+      geometry.translate(-center.x, -center.y, -center.z);
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
 
-    const fitToScreen = useCallback(() => {
+      if (modelRef.current) {
+        modelRef.current.position.set(0, 0, 0);
+      }
+      if (edgesRef.current) {
+        edgesRef.current.position.set(0, 0, 0);
+      }
+
+      if (gridRef.current && settings.showGrid && geometry.boundingBox) {
+        const maxDim = getModelMaxDim();
+        gridRef.current.position.y = geometry.boundingBox.min.y - (maxDim * 0.01);
+      }
+
+      buildDebugHelpers();
+    }, [geometry, settings.showGrid, getModelMaxDim, buildDebugHelpers]);
+
+    const fitCameraToModel = useCallback(() => {
       const mesh = modelRef.current;
       if (!mesh || !geometry) return;
+      if (width === 0 || height === 0) return;
 
       const maxDim = getModelMaxDim();
       if (maxDim === 0) return;
@@ -196,21 +211,19 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       const camera = cameraRef.current;
       if (!camera) return;
 
-      // Center target at world origin (since model is centered at origin)
+      // Camera target must look directly at (0, 0, 0) since model is centered
       orbitState.current.target.set(0, 0, 0);
 
       const fov = 50; // Reference Perspective FOV
       const vFov = (fov * Math.PI) / 180;
       const aspect = width / Math.max(height, 1);
 
-      // Get bounding sphere
       if (!geometry.boundingSphere) {
         geometry.computeBoundingSphere();
       }
       const sphere = geometry.boundingSphere!;
       const radius = sphere.radius || (maxDim / 2);
 
-      // Calculate distance depending on landscape vs portrait aspect ratio
       let distance;
       if (aspect >= 1) {
         // Landscape: limited by vertical FOV
@@ -221,8 +234,8 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         distance = radius / Math.sin(hFov / 2);
       }
 
-      // Add a 20% margin for clean framing
-      const fitRadius = Math.max(distance * 1.2, 5);
+      // Add 25% padding (CAD standard)
+      const fitRadius = Math.max(distance * 1.25, 5);
       orbitState.current.radius = fitRadius;
 
       if (camera instanceof THREE.PerspectiveCamera) {
@@ -246,6 +259,16 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       updateCameraPosition();
     }, [width, height, geometry, getModelMaxDim, updateCameraPosition]);
 
+    const resetCamera = useCallback(() => {
+      orbitState.current.theta = Math.PI / 4;
+      orbitState.current.phi = Math.PI / 4;
+      fitCameraToModel();
+    }, [fitCameraToModel]);
+
+    const focusOnModel = useCallback(() => {
+      fitCameraToModel();
+    }, [fitCameraToModel]);
+
     useImperativeHandle(ref, () => ({
       takeScreenshot: async () => {
         try {
@@ -259,8 +282,11 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
           return null;
         }
       },
-      fitToScreen,
-      resetCamera: () => resetView(orbitState.current.radius),
+      fitToScreen: fitCameraToModel,
+      fitCameraToModel,
+      resetCamera,
+      centerModel,
+      focusOnModel,
     }));
 
     const panResponder = useRef(
@@ -272,7 +298,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
           const touch = evt.nativeEvent;
           const now = Date.now();
           if (now - lastTapRef.current < 300) {
-            fitToScreen();
+            fitCameraToModel();
           }
           lastTapRef.current = now;
 
@@ -459,12 +485,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       });
 
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(0, 0, 0); // Position exactly at world origin
-
-      const maxDim = getModelMaxDim();
-      const fitRadius = Math.max(maxDim * 1.5, 10);
-
-      resetView(fitRadius);
+      mesh.position.set(0, 0, 0);
 
       scene.add(mesh);
       modelRef.current = mesh;
@@ -481,6 +502,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
 
       // Dynamic light positioning based on model dimensions
+      const maxDim = getModelMaxDim();
       scene.traverse((child) => {
         if (child instanceof THREE.SpotLight) {
           child.position.set(maxDim * 1.5, maxDim * 3, maxDim * 1.5);
@@ -489,15 +511,13 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         }
       });
 
-      const camera = cameraRef.current;
-      if (camera instanceof THREE.PerspectiveCamera) {
-        camera.near = Math.max(fitRadius / 100, 0.01);
-        camera.far = Math.max(fitRadius * 10, 100);
-        camera.updateProjectionMatrix();
-      }
+      // Reset orbit angles and fit camera — modelRef is already set so this works
+      orbitState.current.theta = Math.PI / 4;
+      orbitState.current.phi = Math.PI / 4;
+      fitCameraToModel();
 
       buildDebugHelpers();
-    }, [geometry, settings, resetView, getModelMaxDim, buildDebugHelpers]);
+    }, [geometry, settings, fitCameraToModel, getModelMaxDim, buildDebugHelpers]);
 
     const buildGrid = useCallback(() => {
       const scene = sceneRef.current;
@@ -593,7 +613,6 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     );
 
     useEffect(() => {
-      setHasFitted(false);
       buildModel();
     }, [geometry, settings.wireframe, settings.showEdges, settings.modelColor, buildModel]);
 
@@ -668,13 +687,11 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         }
       }
 
-      if (w > 0 && h > 0 && !hasFitted) {
-        setHasFitted(true);
-        setTimeout(() => {
-          fitToScreen();
-        }, 50);
+      if (w > 0 && h > 0 && !sceneReadyRef.current) {
+        sceneReadyRef.current = true;
+        fitCameraToModel();
       }
-    }, [hasFitted, fitToScreen]);
+    }, [fitCameraToModel]);
 
     return (
       <View style={styles.container} onLayout={onLayout}>
