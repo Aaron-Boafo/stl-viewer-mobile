@@ -38,6 +38,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
     const [width, setWidth] = useState(0);
     const [height, setHeight] = useState(0);
+    const dimsRef = useRef({ width: 0, height: 0 });
     const sceneReadyRef = useRef(false);
     const [debugInfo, setDebugInfo] = useState({
       cameraPos: { x: 0, y: 0, z: 0 },
@@ -68,8 +69,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       if (camera instanceof THREE.PerspectiveCamera) {
         camera.updateProjectionMatrix();
       } else if (camera instanceof THREE.OrthographicCamera) {
-        const aspect = width / Math.max(height, 1);
-        const fov = 50; // Reference Perspective FOV
+        const { width: w, height: h } = dimsRef.current;
+        const aspect = w / Math.max(h, 1);
+        const fov = 50;
         const visibleHeight = 2 * radius * Math.tan((fov * Math.PI) / 360);
         const visibleWidth = visibleHeight * aspect;
 
@@ -94,7 +96,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
           },
         });
       }
-    }, [width, height, settings.showDebug]);
+    }, [settings.showDebug]);
 
     const getModelMaxDim = useCallback(() => {
       if (!geometry) return 50;
@@ -203,7 +205,8 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     const fitCameraToModel = useCallback(() => {
       const mesh = modelRef.current;
       if (!mesh || !geometry) return;
-      if (width === 0 || height === 0) return;
+      const { width: w, height: h } = dimsRef.current;
+      if (w === 0 || h === 0) return;
 
       const maxDim = getModelMaxDim();
       if (maxDim === 0) return;
@@ -211,12 +214,11 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       const camera = cameraRef.current;
       if (!camera) return;
 
-      // Camera target must look directly at (0, 0, 0) since model is centered
       orbitState.current.target.set(0, 0, 0);
 
-      const fov = 50; // Reference Perspective FOV
+      const fov = 50;
       const vFov = (fov * Math.PI) / 180;
-      const aspect = width / Math.max(height, 1);
+      const aspect = w / Math.max(h, 1);
 
       if (!geometry.boundingSphere) {
         geometry.computeBoundingSphere();
@@ -226,15 +228,12 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
       let distance;
       if (aspect >= 1) {
-        // Landscape: limited by vertical FOV
         distance = radius / Math.sin(vFov / 2);
       } else {
-        // Portrait: limited by horizontal FOV (which is narrower)
         const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
         distance = radius / Math.sin(hFov / 2);
       }
 
-      // Add 25% padding (CAD standard)
       const fitRadius = Math.max(distance * 1.25, 5);
       orbitState.current.radius = fitRadius;
 
@@ -257,7 +256,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
 
       updateCameraPosition();
-    }, [width, height, geometry, getModelMaxDim, updateCameraPosition]);
+    }, [geometry, getModelMaxDim, updateCameraPosition]);
 
     const resetCamera = useCallback(() => {
       orbitState.current.theta = Math.PI / 4;
@@ -574,7 +573,8 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         scene.background = new THREE.Color(settings.backgroundColor);
         sceneRef.current = scene;
 
-        const camera = new THREE.PerspectiveCamera(50, width / Math.max(height, 1), 0.1, 2000);
+        const safeAspect = Math.max(width / Math.max(height, 1), 0.01);
+        const camera = new THREE.PerspectiveCamera(50, safeAspect, 0.1, 2000);
         camera.position.set(50, 50, 50);
         camera.lookAt(0, 0, 0);
         cameraRef.current = camera;
@@ -608,7 +608,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
         animate();
       },
-      [settings.backgroundColor, settings.intensity, width, height, buildGrid, buildAxes, buildModel]
+      [settings.backgroundColor, settings.intensity, buildGrid, buildAxes, buildModel]
     );
 
     useEffect(() => {
@@ -673,6 +673,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
     const onLayout = useCallback((e: LayoutChangeEvent) => {
       const { width: w, height: h } = e.nativeEvent.layout;
+      dimsRef.current = { width: w, height: h };
       setWidth(w);
       setHeight(h);
 

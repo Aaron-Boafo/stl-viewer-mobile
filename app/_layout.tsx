@@ -25,7 +25,6 @@ export default function RootLayout() {
         <Stack.Screen name="index" />
         <Stack.Screen name="viewer" />
         <Stack.Screen name="settings" />
-        <Stack.Screen name="tutorial" />
         <Stack.Screen
           name="model-info"
           options={{ presentation: "modal", animation: "slide_from_bottom" }}
