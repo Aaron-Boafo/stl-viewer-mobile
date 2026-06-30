@@ -1,25 +1,45 @@
 {
   "expo": {
-    "name": "stl-viewer-mobile",
+    "name": "STL Viewer",
     "slug": "stl-viewer-mobile",
     "version": "1.0.0",
-    "orientation": "portrait",
-    "icon": "./assets/icon.png",
-    "userInterfaceStyle": "light",
+    "orientation": "default",
+    "icon": "./assets/icons/ios/AppIcon~ios-marketing.png",
+    "userInterfaceStyle": "dark",
+    "scheme": "stl-viewer",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0a0a0a"
+    },
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.baroncodes.stlviewer"
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#0a0a0a",
+        "foregroundImage": "./assets/icons/android/res/mipmap-mdpi/ic_launcher_foreground.png",
+        "backgroundImage": "./assets/icons/android/res/mipmap-mdpi/ic_launcher_background.png",
+        "monochromeImage": "./assets/icons/android/res/mipmap-mdpi/ic_launcher_monochrome.png"
       },
-      "predictiveBackGestureEnabled": false
+      "package": "com.baroncodes.stlviewer",
+      "predictiveBackGestureEnabled": true,
+      "allowBackup": true
     },
     "web": {
-      "favicon": "./assets/favicon.png"
-    }
+      "favicon": "./assets/icons/web/favicon.ico",
+      "icons": [
+        { "src": "./assets/icons/web/icon-192.png", "sizes": "192x192", "type": "image/png" },
+        { "src": "./assets/icons/web/icon-512.png", "sizes": "512x512", "type": "image/png" },
+        { "src": "./assets/icons/web/icon-192-maskable.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+        { "src": "./assets/icons/web/icon-512-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      "expo-document-picker",
+      "expo-file-system"
+    ]
   }
 }
