@@ -139,6 +139,24 @@ export default function SettingsScreen() {
           </View>
         </View>
 
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Support & Info</Text>
+          <View style={styles.toggleGroup}>
+            <View
+              style={styles.aboutRow}
+              onTouchEnd={() => router.push("/about")}
+            >
+              <View style={styles.rowLabelContainer}>
+                <View style={styles.rowIconContainer}>
+                  <Ionicons name="information-circle-outline" size={16} color="#22c55e" />
+                </View>
+                <Text style={styles.rowLabel}>About App</Text>
+              </View>
+              <Ionicons name="chevron-forward" size={16} color="#71717a" />
+            </View>
+          </View>
+        </View>
+
         <View style={styles.footer}>
           <View style={styles.gpuBadge}>
             <Ionicons name="flash" size={14} color="#eab308" />
@@ -274,5 +292,32 @@ const styles = StyleSheet.create({
   gpuText: {
     fontSize: 12,
     color: "#a1a1aa",
+  },
+  aboutRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    borderRadius: 12,
+    backgroundColor: "rgba(39, 39, 42, 0.3)",
+  },
+  rowLabelContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  rowIconContainer: {
+    width: 28,
+    height: 28,
+    borderRadius: 8,
+    backgroundColor: "#27272a",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  rowLabel: {
+    fontSize: 14,
+    fontWeight: "500",
+    color: "#e4e4e7",
   },
 });
