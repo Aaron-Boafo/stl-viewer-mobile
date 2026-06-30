@@ -10,6 +10,7 @@ import { router, Stack } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { useSTL } from "../src/hooks/useSTL";
+import { FloatingActionButton } from "../src/components/FloatingActionButton";
 import { ModelStats } from "../src/types";
 import { formatBytes } from "../src/utils/stlUtils";
 import {
@@ -79,17 +80,6 @@ export default function HomeScreen() {
       </View>
 
       <ScrollView style={styles.content} showsVerticalScrollIndicator={false}>
-        {/* Open File Button */}
-        <View style={styles.openFileSection}>
-          <View
-            style={styles.openFileButton}
-            onTouchEnd={handlePickFile}
-          >
-            <Ionicons name="cloud-upload-outline" size={24} color="#000" />
-            <Text style={styles.openFileText}>Open STL File</Text>
-          </View>
-        </View>
-
         {/* Favorites */}
         {favorites.length > 0 && (
           <View style={styles.section}>
@@ -198,6 +188,8 @@ export default function HomeScreen() {
           </View>
         </View>
       )}
+
+      <FloatingActionButton onPress={handlePickFile} />
     </View>
   );
 }
@@ -246,23 +238,6 @@ const styles = StyleSheet.create({
   content: {
     flex: 1,
     paddingHorizontal: 16,
-  },
-  openFileSection: {
-    paddingVertical: 24,
-  },
-  openFileButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 10,
-    backgroundColor: "#22c55e",
-    paddingVertical: 16,
-    borderRadius: 16,
-  },
-  openFileText: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#000",
   },
   section: {
     marginBottom: 24,

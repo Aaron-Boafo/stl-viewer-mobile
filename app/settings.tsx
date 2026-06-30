@@ -23,6 +23,7 @@ const DEFAULT_SETTINGS: ViewerSettings = {
   backgroundColor: "#0a0a0a",
   modelColor: "#86efac",
   intensity: 1,
+  showDebug: false,
 };
 
 export default function SettingsScreen() {
@@ -99,6 +100,12 @@ export default function SettingsScreen() {
               value={settings.orthographic}
               onValueChange={(v) => updateSetting("orthographic", v)}
               icon={<Ionicons name="cube-outline" size={16} color="#22c55e" />}
+            />
+            <Toggle
+              label="Debug Mode"
+              value={settings.showDebug ?? false}
+              onValueChange={(v) => updateSetting("showDebug", v)}
+              icon={<Ionicons name="bug-outline" size={16} color="#22c55e" />}
             />
           </View>
         </View>

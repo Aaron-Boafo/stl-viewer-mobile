@@ -1,5 +1,5 @@
 import React, { useRef, useCallback, useEffect, useState, forwardRef, useImperativeHandle } from "react";
-import { View, PanResponder, StyleSheet, LayoutChangeEvent, PixelRatio } from "react-native";
+import { View, Text, PanResponder, StyleSheet, LayoutChangeEvent, PixelRatio } from "react-native";
 import { GLView, ExpoWebGLRenderingContext, SnapshotOptions } from "expo-gl";
 import { Renderer } from "expo-three";
 import * as THREE from "three";
@@ -27,9 +27,19 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     const axesRef = useRef<THREE.AxesHelper | null>(null);
     const glViewRef = useRef<GLView>(null);
     const rafRef = useRef<number>(0);
+    const lastTouchCount = useRef(0);
+    const lastTapRef = useRef(0);
+    const boxHelperRef = useRef<THREE.BoxHelper | null>(null);
+    const sphereHelperRef = useRef<THREE.Mesh | null>(null);
+    const originHelperRef = useRef<THREE.Mesh | null>(null);
 
     const [width, setWidth] = useState(0);
     const [height, setHeight] = useState(0);
+    const [hasFitted, setHasFitted] = useState(false);
+    const [debugInfo, setDebugInfo] = useState({
+      cameraPos: { x: 0, y: 0, z: 0 },
+      targetPos: { x: 0, y: 0, z: 0 },
+    });
 
     const orbitState = useRef({
       theta: Math.PI / 4,
@@ -54,8 +64,114 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       camera.lookAt(target);
       if (camera instanceof THREE.PerspectiveCamera) {
         camera.updateProjectionMatrix();
+      } else if (camera instanceof THREE.OrthographicCamera) {
+        const aspect = width / Math.max(height, 1);
+        const fov = 50; // Reference Perspective FOV
+        const visibleHeight = 2 * radius * Math.tan((fov * Math.PI) / 360);
+        const visibleWidth = visibleHeight * aspect;
+
+        camera.left = -visibleWidth / 2;
+        camera.right = visibleWidth / 2;
+        camera.top = visibleHeight / 2;
+        camera.bottom = -visibleHeight / 2;
+        camera.updateProjectionMatrix();
       }
-    }, []);
+
+      if (settings.showDebug) {
+        setDebugInfo({
+          cameraPos: {
+            x: parseFloat(camera.position.x.toFixed(1)),
+            y: parseFloat(camera.position.y.toFixed(1)),
+            z: parseFloat(camera.position.z.toFixed(1)),
+          },
+          targetPos: {
+            x: parseFloat(target.x.toFixed(1)),
+            y: parseFloat(target.y.toFixed(1)),
+            z: parseFloat(target.z.toFixed(1)),
+          },
+        });
+      }
+    }, [width, height, settings.showDebug]);
+
+    const getModelMaxDim = useCallback(() => {
+      if (!geometry) return 50;
+      if (!geometry.boundingBox) {
+        geometry.computeBoundingBox();
+      }
+      const size = new THREE.Vector3();
+      geometry.boundingBox!.getSize(size);
+      return Math.max(size.x, size.y, size.z) || 50;
+    }, [geometry]);
+
+    const getModelSizeText = useCallback(() => {
+      if (!geometry || !geometry.boundingBox) return "";
+      const size = new THREE.Vector3();
+      geometry.boundingBox.getSize(size);
+      return `${size.x.toFixed(1)} x ${size.y.toFixed(1)} x ${size.z.toFixed(1)}`;
+    }, [geometry]);
+
+    const buildDebugHelpers = useCallback(() => {
+      const scene = sceneRef.current;
+      if (!scene) return;
+
+      // Clean up previous debug helpers
+      if (boxHelperRef.current) {
+        scene.remove(boxHelperRef.current);
+        boxHelperRef.current = null;
+      }
+      if (sphereHelperRef.current) {
+        scene.remove(sphereHelperRef.current);
+        sphereHelperRef.current.geometry.dispose();
+        if (Array.isArray(sphereHelperRef.current.material)) {
+          sphereHelperRef.current.material.forEach((m) => m.dispose());
+        } else {
+          sphereHelperRef.current.material.dispose();
+        }
+        sphereHelperRef.current = null;
+      }
+      if (originHelperRef.current) {
+        scene.remove(originHelperRef.current);
+        originHelperRef.current.geometry.dispose();
+        if (Array.isArray(originHelperRef.current.material)) {
+          originHelperRef.current.material.forEach((m) => m.dispose());
+        } else {
+          originHelperRef.current.material.dispose();
+        }
+        originHelperRef.current = null;
+      }
+
+      if (settings.showDebug && modelRef.current && geometry) {
+        // 1. Bounding Box Helper (Green wireframe box)
+        const boxHelper = new THREE.BoxHelper(modelRef.current, 0x22c55e);
+        scene.add(boxHelper);
+        boxHelperRef.current = boxHelper;
+
+        // 2. Bounding Sphere Helper (Muted wireframe sphere)
+        if (!geometry.boundingSphere) {
+          geometry.computeBoundingSphere();
+        }
+        const sphere = geometry.boundingSphere!;
+        const sphereGeom = new THREE.SphereGeometry(sphere.radius || 1, 16, 16);
+        const sphereMat = new THREE.MeshBasicMaterial({
+          color: 0x71717a,
+          wireframe: true,
+          transparent: true,
+          opacity: 0.15,
+        });
+        const sphereMesh = new THREE.Mesh(sphereGeom, sphereMat);
+        sphereMesh.position.set(0, 0, 0); // centered at origin
+        scene.add(sphereMesh);
+        sphereHelperRef.current = sphereMesh;
+
+        // 3. World Origin Helper (Red solid sphere)
+        const originGeom = new THREE.SphereGeometry(Math.max(getModelMaxDim() * 0.015, 0.2), 8, 8);
+        const originMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+        const originMesh = new THREE.Mesh(originGeom, originMat);
+        originMesh.position.set(0, 0, 0);
+        scene.add(originMesh);
+        originHelperRef.current = originMesh;
+      }
+    }, [settings.showDebug, geometry, getModelMaxDim]);
 
     const resetView = useCallback((customRadius?: number) => {
       orbitState.current = {
@@ -72,34 +188,63 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
     const fitToScreen = useCallback(() => {
       const mesh = modelRef.current;
-      if (!mesh) return;
+      if (!mesh || !geometry) return;
 
-      const bbox = new THREE.Box3().setFromObject(mesh);
-      const size = new THREE.Vector3();
-      bbox.getSize(size);
-      const maxDim = Math.max(size.x, size.y, size.z);
+      const maxDim = getModelMaxDim();
       if (maxDim === 0) return;
 
       const camera = cameraRef.current;
       if (!camera) return;
 
-      const vFov = camera instanceof THREE.PerspectiveCamera
-        ? (camera.fov * Math.PI) / 180
-        : 0.5;
-      const distance = maxDim / (2 * Math.tan(vFov / 2));
-      const fitRadius = Math.max(distance * 1.5, 5);
-
-      orbitState.current.radius = fitRadius;
+      // Center target at world origin (since model is centered at origin)
       orbitState.current.target.set(0, 0, 0);
 
+      const fov = 50; // Reference Perspective FOV
+      const vFov = (fov * Math.PI) / 180;
+      const aspect = width / Math.max(height, 1);
+
+      // Get bounding sphere
+      if (!geometry.boundingSphere) {
+        geometry.computeBoundingSphere();
+      }
+      const sphere = geometry.boundingSphere!;
+      const radius = sphere.radius || (maxDim / 2);
+
+      // Calculate distance depending on landscape vs portrait aspect ratio
+      let distance;
+      if (aspect >= 1) {
+        // Landscape: limited by vertical FOV
+        distance = radius / Math.sin(vFov / 2);
+      } else {
+        // Portrait: limited by horizontal FOV (which is narrower)
+        const hFov = 2 * Math.atan(Math.tan(vFov / 2) * aspect);
+        distance = radius / Math.sin(hFov / 2);
+      }
+
+      // Add a 20% margin for clean framing
+      const fitRadius = Math.max(distance * 1.2, 5);
+      orbitState.current.radius = fitRadius;
+
       if (camera instanceof THREE.PerspectiveCamera) {
+        camera.fov = fov;
         camera.near = Math.max(fitRadius / 100, 0.01);
         camera.far = Math.max(fitRadius * 10, 100);
+        camera.updateProjectionMatrix();
+      } else if (camera instanceof THREE.OrthographicCamera) {
+        camera.near = Math.max(fitRadius / 100, 0.01);
+        camera.far = Math.max(fitRadius * 10, 100);
+
+        const visibleHeight = 2 * fitRadius * Math.tan((fov * Math.PI) / 360);
+        const visibleWidth = visibleHeight * aspect;
+        camera.left = -visibleWidth / 2;
+        camera.right = visibleWidth / 2;
+        camera.top = visibleHeight / 2;
+        camera.bottom = -visibleHeight / 2;
         camera.updateProjectionMatrix();
       }
 
       updateCameraPosition();
-    }, [updateCameraPosition]);
+    }, [width, height, geometry, getModelMaxDim, updateCameraPosition]);
 
     useImperativeHandle(ref, () => ({
       takeScreenshot: async () => {
@@ -125,6 +270,12 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
         onPanResponderGrant: (evt) => {
           const touch = evt.nativeEvent;
+          const now = Date.now();
+          if (now - lastTapRef.current < 300) {
+            fitToScreen();
+          }
+          lastTapRef.current = now;
+
           orbitState.current.lastTouch = { x: touch.pageX, y: touch.pageY };
           orbitState.current.isPanning = false;
         },
@@ -132,6 +283,26 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         onPanResponderMove: (evt) => {
           const touches = evt.nativeEvent.touches;
           if (!touches) return;
+
+          const touchCount = touches.length;
+
+          // Prevent delta jump when adding/removing fingers
+          if (touchCount !== lastTouchCount.current) {
+            if (touchCount === 1) {
+              const touch = touches[0];
+              orbitState.current.lastTouch = { x: touch.pageX, y: touch.pageY };
+            } else if (touchCount === 2) {
+              const t1 = touches[0];
+              const t2 = touches[1];
+              orbitState.current.lastTouch = {
+                x: (t1.pageX + t2.pageX) / 2,
+                y: (t1.pageY + t2.pageY) / 2,
+              };
+              orbitState.current.lastPinchDist = Math.hypot(t2.pageX - t1.pageX, t2.pageY - t1.pageY);
+            }
+            lastTouchCount.current = touchCount;
+            return;
+          }
 
           if (touches.length === 1) {
             const touch = touches[0];
@@ -151,27 +322,42 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
             const dx = (t1.pageX + t2.pageX) / 2 - orbitState.current.lastTouch.x;
             const dy = (t1.pageY + t2.pageY) / 2 - orbitState.current.lastTouch.y;
 
-            if (orbitState.current.isPanning) {
-              const camera = cameraRef.current;
-              if (camera) {
-                const dir = new THREE.Vector3();
-                camera.getWorldDirection(dir);
-                const right = new THREE.Vector3();
-                right.crossVectors(camera.up, dir).normalize();
-                const up = new THREE.Vector3();
-                up.crossVectors(dir, right).normalize();
-                orbitState.current.target.add(right.multiplyScalar(-dx * 0.05));
-                orbitState.current.target.add(up.multiplyScalar(dy * 0.05));
-                updateCameraPosition();
+            const camera = cameraRef.current;
+            if (camera) {
+              // Calculate dynamic screen-space panning factor so model moves exactly with fingers
+              let panningSpeed = 0.05;
+              const currentRadius = orbitState.current.radius;
+              if (camera instanceof THREE.PerspectiveCamera) {
+                const fovInRad = (camera.fov * Math.PI) / 180;
+                const visibleHeight = 2 * currentRadius * Math.tan(fovInRad / 2);
+                panningSpeed = visibleHeight / Math.max(height, 1);
+              } else if (camera instanceof THREE.OrthographicCamera) {
+                const visibleHeight = camera.top - camera.bottom;
+                panningSpeed = visibleHeight / Math.max(height, 1);
               }
+
+              const dir = new THREE.Vector3();
+              camera.getWorldDirection(dir);
+              const right = new THREE.Vector3();
+              right.crossVectors(camera.up, dir).normalize();
+              const up = new THREE.Vector3();
+              up.crossVectors(dir, right).normalize();
+
+              orbitState.current.target.add(right.multiplyScalar(-dx * panningSpeed));
+              orbitState.current.target.add(up.multiplyScalar(dy * panningSpeed));
+              updateCameraPosition();
             }
 
             const dist = Math.hypot(t2.pageX - t1.pageX, t2.pageY - t1.pageY);
             if (orbitState.current.lastPinchDist > 0) {
               const scale = orbitState.current.lastPinchDist / dist;
+              const maxDim = getModelMaxDim();
+              const minRadius = Math.max(maxDim * 0.05, 0.1);
+              const maxRadius = Math.max(maxDim * 10, 500);
+
               orbitState.current.radius = Math.max(
-                5,
-                Math.min(500, orbitState.current.radius * scale)
+                minRadius,
+                Math.min(maxRadius, orbitState.current.radius * scale)
               );
               updateCameraPosition();
             }
@@ -180,18 +366,19 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
               x: (t1.pageX + t2.pageX) / 2,
               y: (t1.pageY + t2.pageY) / 2,
             };
-            orbitState.current.isPanning = true;
           }
         },
 
         onPanResponderRelease: () => {
           orbitState.current.lastPinchDist = 0;
           orbitState.current.isPanning = false;
+          lastTouchCount.current = 0;
         },
 
         onPanResponderTerminate: () => {
           orbitState.current.lastPinchDist = 0;
           orbitState.current.isPanning = false;
+          lastTouchCount.current = 0;
         },
       })
     ).current;
@@ -213,6 +400,32 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         edgesRef.current.geometry.dispose();
         edgesRef.current = null;
       }
+
+      // Dispose debug helpers
+      if (boxHelperRef.current) {
+        if (scene) scene.remove(boxHelperRef.current);
+        boxHelperRef.current = null;
+      }
+      if (sphereHelperRef.current) {
+        if (scene) scene.remove(sphereHelperRef.current);
+        sphereHelperRef.current.geometry.dispose();
+        if (Array.isArray(sphereHelperRef.current.material)) {
+          sphereHelperRef.current.material.forEach((m) => m.dispose());
+        } else {
+          sphereHelperRef.current.material.dispose();
+        }
+        sphereHelperRef.current = null;
+      }
+      if (originHelperRef.current) {
+        if (scene) scene.remove(originHelperRef.current);
+        originHelperRef.current.geometry.dispose();
+        if (Array.isArray(originHelperRef.current.material)) {
+          originHelperRef.current.material.forEach((m) => m.dispose());
+        } else {
+          originHelperRef.current.material.dispose();
+        }
+        originHelperRef.current = null;
+      }
     };
 
     useEffect(() => {
@@ -226,13 +439,17 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         disposeMesh();
       };
     }, []);
-
     const buildModel = useCallback(() => {
       const scene = sceneRef.current;
       if (!scene) return;
 
       disposeMesh();
       if (!geometry) return;
+
+      // 1. Center the geometry vertices around the local origin
+      geometry.center();
+      geometry.computeBoundingBox();
+      geometry.computeBoundingSphere();
 
       const material = new THREE.MeshPhongMaterial({
         color: new THREE.Color(settings.modelColor),
@@ -242,14 +459,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       });
 
       const mesh = new THREE.Mesh(geometry, material);
-      const bbox = new THREE.Box3().setFromObject(mesh);
-      const center = new THREE.Vector3();
-      bbox.getCenter(center);
-      mesh.position.sub(center);
+      mesh.position.set(0, 0, 0); // Position exactly at world origin
 
-      const size = new THREE.Vector3();
-      bbox.getSize(size);
-      const maxDim = Math.max(size.x, size.y, size.z);
+      const maxDim = getModelMaxDim();
       const fitRadius = Math.max(maxDim * 1.5, 10);
 
       resetView(fitRadius);
@@ -263,10 +475,19 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
           color: new THREE.Color(settings.modelColor).multiplyScalar(0.5),
         });
         const edges = new THREE.LineSegments(edgesGeom, edgesMat);
-        edges.position.copy(mesh.position);
+        edges.position.set(0, 0, 0);
         scene.add(edges);
         edgesRef.current = edges;
       }
+
+      // Dynamic light positioning based on model dimensions
+      scene.traverse((child) => {
+        if (child instanceof THREE.SpotLight) {
+          child.position.set(maxDim * 1.5, maxDim * 3, maxDim * 1.5);
+        } else if (child instanceof THREE.DirectionalLight) {
+          child.position.set(-maxDim * 1.5, maxDim * 1.5, -maxDim * 1.5);
+        }
+      });
 
       const camera = cameraRef.current;
       if (camera instanceof THREE.PerspectiveCamera) {
@@ -274,7 +495,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         camera.far = Math.max(fitRadius * 10, 100);
         camera.updateProjectionMatrix();
       }
-    }, [geometry, settings, resetView, updateCameraPosition]);
+
+      buildDebugHelpers();
+    }, [geometry, settings, resetView, getModelMaxDim, buildDebugHelpers]);
 
     const buildGrid = useCallback(() => {
       const scene = sceneRef.current;
@@ -286,12 +509,21 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
 
       if (settings.showGrid) {
-        const grid = new THREE.GridHelper(100, 20, "#444444", "#222222");
-        grid.position.y = 0;
+        const maxDim = getModelMaxDim();
+        const gridSize = Math.max(maxDim * 4, 20);
+        const grid = new THREE.GridHelper(gridSize, 20, "#444444", "#222222");
+        
+        // Put grid slightly below the model's bottom boundary to prevent z-fighting
+        if (geometry && geometry.boundingBox) {
+          grid.position.y = geometry.boundingBox.min.y - (maxDim * 0.01);
+        } else {
+          grid.position.y = 0;
+        }
+
         scene.add(grid);
         gridRef.current = grid;
       }
-    }, [settings.showGrid]);
+    }, [settings.showGrid, getModelMaxDim, geometry]);
 
     const buildAxes = useCallback(() => {
       const scene = sceneRef.current;
@@ -303,11 +535,13 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
 
       if (settings.showAxes) {
-        const axes = new THREE.AxesHelper(50);
+        const maxDim = getModelMaxDim();
+        const axesSize = Math.max(maxDim * 0.8, 10);
+        const axes = new THREE.AxesHelper(axesSize);
         scene.add(axes);
         axesRef.current = axes;
       }
-    }, [settings.showAxes]);
+    }, [settings.showAxes, getModelMaxDim]);
 
     const onContextCreate = useCallback(
       async (gl: ExpoWebGLRenderingContext) => {
@@ -346,8 +580,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
         const animate = () => {
           rafRef.current = requestAnimationFrame(animate);
-          if (renderer && scene && camera) {
-            renderer.render(scene, camera);
+          const currentCamera = cameraRef.current;
+          if (renderer && scene && currentCamera) {
+            renderer.render(scene, currentCamera);
             gl.endFrameEXP();
           }
         };
@@ -358,6 +593,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     );
 
     useEffect(() => {
+      setHasFitted(false);
       buildModel();
     }, [geometry, settings.wireframe, settings.showEdges, settings.modelColor, buildModel]);
 
@@ -368,6 +604,10 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     useEffect(() => {
       buildAxes();
     }, [settings.showAxes, buildAxes]);
+
+    useEffect(() => {
+      buildDebugHelpers();
+    }, [settings.showDebug, buildDebugHelpers]);
 
     useEffect(() => {
       if (sceneRef.current) {
@@ -399,14 +639,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       const current = cameraRef.current;
 
       if (isOrtho && current instanceof THREE.PerspectiveCamera) {
-        const orthoCam = new THREE.OrthographicCamera(
-          -width / 10,
-          width / 10,
-          height / 10,
-          -height / 10,
-          0.1,
-          2000
-        );
+        const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
         orthoCam.position.copy(current.position);
         orthoCam.lookAt(orbitState.current.target);
         cameraRef.current = orthoCam;
@@ -434,12 +667,31 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
           cameraRef.current.updateProjectionMatrix();
         }
       }
-    }, []);
+
+      if (w > 0 && h > 0 && !hasFitted) {
+        setHasFitted(true);
+        setTimeout(() => {
+          fitToScreen();
+        }, 50);
+      }
+    }, [hasFitted, fitToScreen]);
 
     return (
       <View style={styles.container} onLayout={onLayout}>
         <GLView ref={glViewRef} style={styles.glView} onContextCreate={onContextCreate} />
         <View style={styles.gestureOverlay} {...panResponder.panHandlers} />
+        {settings.showDebug && geometry && (
+          <View style={styles.debugHud}>
+            <Text style={styles.debugText}>CAM POS: {debugInfo.cameraPos.x}, {debugInfo.cameraPos.y}, {debugInfo.cameraPos.z}</Text>
+            <Text style={styles.debugText}>TARGET: {debugInfo.targetPos.x}, {debugInfo.targetPos.y}, {debugInfo.targetPos.z}</Text>
+            {geometry.boundingBox && (
+              <Text style={styles.debugText}>SIZE: {getModelSizeText()}</Text>
+            )}
+            {geometry.boundingSphere && (
+              <Text style={styles.debugText}>SPHERE R: {geometry.boundingSphere.radius.toFixed(1)}</Text>
+            )}
+          </View>
+        )}
       </View>
     );
   }
@@ -461,5 +713,23 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     zIndex: 10,
+  },
+  debugHud: {
+    position: "absolute",
+    top: 110,
+    left: 12,
+    backgroundColor: "rgba(9, 9, 11, 0.75)",
+    padding: 8,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#27272a",
+    zIndex: 30,
+    pointerEvents: "none",
+  },
+  debugText: {
+    fontFamily: "monospace",
+    fontSize: 10,
+    color: "#a1a1aa",
+    lineHeight: 14,
   },
 });

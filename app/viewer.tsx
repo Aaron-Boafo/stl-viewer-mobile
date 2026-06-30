@@ -26,6 +26,7 @@ const DEFAULT_SETTINGS: ViewerSettings = {
   backgroundColor: "#0a0a0a",
   modelColor: "#86efac",
   intensity: 1,
+  showDebug: false,
 };
 
 export default function ViewerScreen() {

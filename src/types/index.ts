@@ -23,6 +23,7 @@ export interface ViewerSettings {
   backgroundColor: string;
   modelColor: string;
   intensity: number;
+  showDebug?: boolean;
 }
 
 export type FileFormat = "stl" | "obj" | "gltf" | "glb" | "3mf" | "step" | "iges" | "fbx" | "ply";
