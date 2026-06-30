@@ -66,11 +66,14 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
       camera.position.set(x, y, z);
       camera.lookAt(target);
+
+      const { width: w, height: h } = dimsRef.current;
+      const aspect = Math.max(w / Math.max(h, 1), 0.01);
+
       if (camera instanceof THREE.PerspectiveCamera) {
+        camera.aspect = aspect;
         camera.updateProjectionMatrix();
       } else if (camera instanceof THREE.OrthographicCamera) {
-        const { width: w, height: h } = dimsRef.current;
-        const aspect = w / Math.max(h, 1);
         const fov = 50;
         const visibleHeight = 2 * radius * Math.tan((fov * Math.PI) / 360);
         const visibleWidth = visibleHeight * aspect;
@@ -218,7 +221,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
       const fov = 50;
       const vFov = (fov * Math.PI) / 180;
-      const aspect = w / Math.max(h, 1);
+      const aspect = Math.max(w / Math.max(h, 1), 0.01);
 
       if (!geometry.boundingSphere) {
         geometry.computeBoundingSphere();
@@ -239,6 +242,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
       if (camera instanceof THREE.PerspectiveCamera) {
         camera.fov = fov;
+        camera.aspect = aspect;
         camera.near = Math.max(fitRadius / 100, 0.01);
         camera.far = Math.max(fitRadius * 10, 100);
         camera.updateProjectionMatrix();
@@ -352,13 +356,14 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
               // Calculate dynamic screen-space panning factor so model moves exactly with fingers
               let panningSpeed = 0.05;
               const currentRadius = orbitState.current.radius;
+              const currentHeight = dimsRef.current.height || 1;
               if (camera instanceof THREE.PerspectiveCamera) {
                 const fovInRad = (camera.fov * Math.PI) / 180;
                 const visibleHeight = 2 * currentRadius * Math.tan(fovInRad / 2);
-                panningSpeed = visibleHeight / Math.max(height, 1);
+                panningSpeed = visibleHeight / currentHeight;
               } else if (camera instanceof THREE.OrthographicCamera) {
                 const visibleHeight = camera.top - camera.bottom;
-                panningSpeed = visibleHeight / Math.max(height, 1);
+                panningSpeed = visibleHeight / currentHeight;
               }
 
               const dir = new THREE.Vector3();
@@ -573,7 +578,8 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         scene.background = new THREE.Color(settings.backgroundColor);
         sceneRef.current = scene;
 
-        const safeAspect = Math.max(width / Math.max(height, 1), 0.01);
+        const { width: initW, height: initH } = dimsRef.current;
+        const safeAspect = Math.max(initW / Math.max(initH, 1), 0.01);
         const camera = new THREE.PerspectiveCamera(50, safeAspect, 0.1, 2000);
         camera.position.set(50, 50, 50);
         camera.lookAt(0, 0, 0);
@@ -655,6 +661,8 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
       const isOrtho = settings.orthographic;
       const current = cameraRef.current;
+      const { width: w, height: h } = dimsRef.current;
+      const safeAspect = Math.max(w / Math.max(h, 1), 0.01);
 
       if (isOrtho && current instanceof THREE.PerspectiveCamera) {
         const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
@@ -662,14 +670,14 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         orthoCam.lookAt(orbitState.current.target);
         cameraRef.current = orthoCam;
       } else if (!isOrtho && current instanceof THREE.OrthographicCamera) {
-        const perspCam = new THREE.PerspectiveCamera(50, width / Math.max(height, 1), 0.1, 2000);
+        const perspCam = new THREE.PerspectiveCamera(50, safeAspect, 0.1, 2000);
         perspCam.position.copy(current.position);
         perspCam.lookAt(orbitState.current.target);
         cameraRef.current = perspCam;
       }
 
       updateCameraPosition();
-    }, [settings.orthographic, width, height, updateCameraPosition]);
+    }, [settings.orthographic, updateCameraPosition]);
 
     const onLayout = useCallback((e: LayoutChangeEvent) => {
       const { width: w, height: h } = e.nativeEvent.layout;
@@ -687,11 +695,13 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         }
       }
 
-      if (w > 0 && h > 0 && !sceneReadyRef.current) {
-        sceneReadyRef.current = true;
+      if (w > 0 && h > 0 && cameraRef.current && modelRef.current && geometry) {
+        if (!sceneReadyRef.current) {
+          sceneReadyRef.current = true;
+        }
         fitCameraToModel();
       }
-    }, [fitCameraToModel]);
+    }, [fitCameraToModel, geometry]);
 
     return (
       <View style={styles.container} onLayout={onLayout}>
