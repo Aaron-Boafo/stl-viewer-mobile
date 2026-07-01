@@ -7,6 +7,7 @@ import {
   ActivityIndicator,
   Animated,
   Easing,
+  Image,
 } from "react-native";
 import { router, Stack } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
@@ -304,7 +305,11 @@ export default function HomeScreen() {
       <View style={styles.header}>
         <View style={styles.titleRow}>
           <View style={styles.logoContainer}>
-            <Ionicons name="cube" size={24} color="#000" />
+            <Image
+              source={require("../assets/icon.png")}
+              style={styles.logoImage}
+              resizeMode="contain"
+            />
           </View>
           <Text style={styles.title}>STL Pro</Text>
         </View>
@@ -541,9 +546,13 @@ const styles = StyleSheet.create({
     width: 36,
     height: 36,
     borderRadius: 10,
-    backgroundColor: "#22c55e",
     alignItems: "center",
     justifyContent: "center",
+    overflow: "hidden",
+  },
+  logoImage: {
+    width: "100%",
+    height: "100%",
   },
   title: {
     fontSize: 22,

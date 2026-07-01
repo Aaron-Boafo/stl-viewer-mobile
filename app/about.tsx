@@ -9,6 +9,7 @@ import {
   Animated,
   Platform,
   Pressable,
+  Image,
 } from "react-native";
 import { Stack, router } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
@@ -33,18 +34,32 @@ const DEPENDENCIES = [
   { name: "TypeScript", version: "5.9.3" },
 ];
 
+// Helper to open URLs/mails safely
+const openURL = async (url: string) => {
+  try {
+    const supported = await Linking.canOpenURL(url);
+    if (supported) {
+      await Linking.openURL(url);
+    }
+  } catch (err) {
+    console.warn("Failed to open URL:", err);
+  }
+};
+
 // Developers data
 const DEVELOPERS = [
   {
     name: "Aaron Boafo",
     role: "Lead Software & 3D Engineer",
+    email: "aaronboafo122@gmail.com",
     bio: "Specializes in WebGL rendering pipelines, mobile performance optimization, and custom React Native graphics engines.",
     skills: ["WebGL", "Three.js", "React Native", "OpenGL ES"],
     avatarText: "AB",
   },
   {
-    name: "Sophia Chen",
+    name: "Nuhu Haruna",
     role: "UI/UX & Mobile Architect",
+    email: "harunanuhu595@gmail.com",
     bio: "Dedicated to designing fluid, premium dark-themed micro-interactions, responsive layouts, and user-centric workflows.",
     skills: ["UI/UX Design", "React Native", "Material Design", "Framer Motion"],
     avatarText: "SC",
@@ -55,10 +70,11 @@ const DEVELOPERS = [
 const DeveloperCard: React.FC<{
   name: string;
   role: string;
+  email: string;
   bio: string;
   skills: string[];
   avatarText: string;
-}> = ({ name, role, bio, skills, avatarText }) => (
+}> = ({ name, role, email, bio, skills, avatarText }) => (
   <View style={styles.devCard}>
     <View style={styles.devHeader}>
       <View style={styles.avatarContainer}>
@@ -70,6 +86,18 @@ const DeveloperCard: React.FC<{
       </View>
     </View>
     <Text style={styles.devBio}>{bio}</Text>
+    {email ? (
+      <Pressable
+        style={({ pressed }) => [
+          styles.devEmailRow,
+          pressed && { backgroundColor: "rgba(39, 39, 42, 0.5)" }
+        ]}
+        onPress={() => openURL(`mailto:${email}`)}
+      >
+        <Ionicons name="mail-outline" size={14} color="#22c55e" />
+        <Text style={styles.devEmailText}>{email}</Text>
+      </Pressable>
+    ) : null}
     <View style={styles.skillsContainer}>
       {skills.map((skill, index) => (
         <View key={index} style={styles.skillBadge}>
@@ -99,17 +127,6 @@ export default function AboutScreen() {
     ]).start();
   }, []);
 
-  const openURL = async (url: string) => {
-    try {
-      const supported = await Linking.canOpenURL(url);
-      if (supported) {
-        await Linking.openURL(url);
-      }
-    } catch (err) {
-      console.warn("Failed to open URL:", err);
-    }
-  };
-
   // Dynamically grab version metadata or fallback safely
   const appVersion = Constants.expoConfig?.version ?? "1.0.0";
   const buildNumber = Constants.expoConfig?.android?.versionCode?.toString() ?? "1";
@@ -134,12 +151,16 @@ export default function AboutScreen() {
       </View>
 
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-        <Animated.View style={{ opacity: fadeAnim, transform: [{ translateY: slideAnim }] }}>
+        <Animated.View style={[styles.animatedContent, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
           
           {/* Brand/Logo Card */}
           <View style={styles.brandContainer}>
             <View style={styles.logoBadge}>
-              <Ionicons name="cube" size={40} color="#000" />
+              <Image
+                source={require("../assets/icon.png")}
+                style={styles.logoImage}
+                resizeMode="contain"
+              />
             </View>
             <Text style={styles.brandTitle}>STL Pro</Text>
             <Text style={styles.brandTagline}>
@@ -185,6 +206,7 @@ export default function AboutScreen() {
                   key={index}
                   name={dev.name}
                   role={dev.role}
+                  email={dev.email}
                   bio={dev.bio}
                   skills={dev.skills}
                   avatarText={dev.avatarText}
@@ -195,37 +217,26 @@ export default function AboutScreen() {
 
           {/* Contact Section */}
           <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Contact & Community</Text>
+            <Text style={styles.sectionTitle}>Contact & Support</Text>
             <View style={styles.linksCard}>
               <Pressable
                 style={({ pressed }) => [styles.linkRow, pressed && styles.linkRowPressed]}
-                onPress={() => openURL("https://github.com/Aaron-Boafo/stl-viewer-mobile")}
-              >
-                <View style={styles.linkLeft}>
-                  <Ionicons name="logo-github" size={20} color="#22c55e" />
-                  <Text style={styles.linkLabel}>GitHub Repository</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color="#71717a" />
-              </Pressable>
-
-              <Pressable
-                style={({ pressed }) => [styles.linkRow, pressed && styles.linkRowPressed]}
-                onPress={() => openURL("https://baroncodes.com")}
-              >
-                <View style={styles.linkLeft}>
-                  <Ionicons name="globe-outline" size={20} color="#22c55e" />
-                  <Text style={styles.linkLabel}>Official Website</Text>
-                </View>
-                <Ionicons name="chevron-forward" size={16} color="#71717a" />
-              </Pressable>
-
-              <Pressable
-                style={({ pressed }) => [styles.linkRow, pressed && styles.linkRowPressed]}
-                onPress={() => openURL("mailto:support@baroncodes.com")}
+                onPress={() => openURL("mailto:aaronboafo122@gmail.com")}
               >
                 <View style={styles.linkLeft}>
                   <Ionicons name="mail-outline" size={20} color="#22c55e" />
-                  <Text style={styles.linkLabel}>Technical Support</Text>
+                  <Text style={styles.linkLabel}>Aaron Boafo (Engineering)</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color="#71717a" />
+              </Pressable>
+
+              <Pressable
+                style={({ pressed }) => [styles.linkRow, pressed && styles.linkRowPressed]}
+                onPress={() => openURL("mailto:harunanuhu595@gmail.com")}
+              >
+                <View style={styles.linkLeft}>
+                  <Ionicons name="mail-outline" size={20} color="#22c55e" />
+                  <Text style={styles.linkLabel}>Nuhu Haruna (Design)</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={16} color="#71717a" />
               </Pressable>
@@ -338,6 +349,9 @@ const styles = StyleSheet.create({
     paddingBottom: 40,
     gap: 20,
   },
+  animatedContent: {
+    gap: 20,
+  },
   brandContainer: {
     alignItems: "center",
     paddingVertical: 16,
@@ -347,7 +361,6 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
     borderRadius: 18,
-    backgroundColor: "#22c55e",
     alignItems: "center",
     justifyContent: "center",
     shadowColor: "#22c55e",
@@ -355,6 +368,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.3,
     shadowRadius: 10,
     elevation: 6,
+    overflow: "hidden",
+  },
+  logoImage: {
+    width: "100%",
+    height: "100%",
   },
   brandTitle: {
     fontSize: 24,
@@ -490,6 +508,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: "#a1a1aa",
+  },
+  devEmailRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(39, 39, 42, 0.3)",
+    paddingVertical: 6,
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    alignSelf: "flex-start",
+  },
+  devEmailText: {
+    fontSize: 12,
+    color: "#a1a1aa",
+    fontWeight: "500",
   },
   skillsContainer: {
     flexDirection: "row",
