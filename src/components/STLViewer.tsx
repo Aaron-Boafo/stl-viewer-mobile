@@ -17,13 +17,18 @@ export interface STLViewerHandle {
   resetCamera: () => void;
   centerModel: () => void;
   focusOnModel: () => void;
+  setModelRotation: (x: number, y: number, z: number) => void;
+  setModelPosition: (x: number, y: number, z: number) => void;
+  resetModelTransform: () => void;
 }
 
 // ─── Default orbit angles ──────────────────────────────────────────
-const DEFAULT_THETA = Math.PI / 4;
-const DEFAULT_PHI = Math.PI / 4;
+// These defaults start the camera looking at the model from a centered,
+// slightly elevated front view so it appears in the middle of the viewport.
+const DEFAULT_THETA = -Math.PI / 2;
+const DEFAULT_PHI = Math.PI / 2.2;
 const DEFAULT_FOV = 50;
-const FIT_PADDING = 1.3; // 30 % padding around bounding sphere
+const FIT_PADDING = 1.4; // 40 % padding around bounding sphere
 
 export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
   ({ geometry, settings }, ref) => {
@@ -48,12 +53,23 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     const [height, setHeight] = useState(0);
     const dimsRef = useRef({ width: 0, height: 0 });
 
+    // ── Model Transform (User applied overrides) ───────────────────
+    const modelTransformRef = useRef({
+      pos: { x: 0, y: 0, z: 0 },
+      rot: { x: 0, y: 0, z: 0 },
+    });
+
     // ── Fit-pending flag: ensures we fit after BOTH GL + layout are ready
     const needsFitRef = useRef(false);
 
     // ── Touch tracking ─────────────────────────────────────────────
     const lastTouchCount = useRef(0);
     const lastTapRef = useRef(0);
+
+    // ── Reusable vectors for gesture hot-path ─────────────────────
+    const _dir = useRef(new THREE.Vector3()).current;
+    const _right = useRef(new THREE.Vector3()).current;
+    const _up = useRef(new THREE.Vector3()).current;
 
     // ── Debug HUD state ────────────────────────────────────────────
     const [debugInfo, setDebugInfo] = useState({
@@ -323,7 +339,31 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       resetCamera,
       centerModel,
       focusOnModel,
-    }));
+      setModelRotation: (x: number, y: number, z: number) => {
+        modelTransformRef.current.rot = { x, y, z };
+        const rx = THREE.MathUtils.degToRad(x);
+        const ry = THREE.MathUtils.degToRad(y);
+        const rz = THREE.MathUtils.degToRad(z);
+        if (modelRef.current) modelRef.current.rotation.set(rx, ry, rz);
+        if (edgesRef.current) edgesRef.current.rotation.set(rx, ry, rz);
+      },
+      setModelPosition: (x: number, y: number, z: number) => {
+        modelTransformRef.current.pos = { x, y, z };
+        if (modelRef.current) modelRef.current.position.set(x, y, z);
+        if (edgesRef.current) edgesRef.current.position.set(x, y, z);
+      },
+      resetModelTransform: () => {
+        modelTransformRef.current = { pos: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0 } };
+        if (modelRef.current) {
+          modelRef.current.position.set(0, 0, 0);
+          modelRef.current.rotation.set(0, 0, 0);
+        }
+        if (edgesRef.current) {
+          edgesRef.current.position.set(0, 0, 0);
+          edgesRef.current.rotation.set(0, 0, 0);
+        }
+      },
+    }), [fitCameraToModel, resetCamera, centerModel, focusOnModel]);
 
     // ═══════════════════════════════════════════════════════════════
     //  PAN RESPONDER (touch gestures)
@@ -416,13 +456,13 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
                 panningSpeed = visibleHeight / currentHeight;
               }
 
-              const dir = new THREE.Vector3();
-              camera.getWorldDirection(dir);
-              const right = new THREE.Vector3().crossVectors(camera.up, dir).normalize();
-              const up = new THREE.Vector3().crossVectors(dir, right).normalize();
+              const d = _dir;
+              camera.getWorldDirection(d);
+              const r = _right.crossVectors(camera.up, d).normalize();
+              const u = _up.crossVectors(d, r).normalize();
 
-              orbitState.current.target.add(right.multiplyScalar(dx * panningSpeed));
-              orbitState.current.target.add(up.multiplyScalar(dy * panningSpeed));
+              orbitState.current.target.add(r.multiplyScalar(dx * panningSpeed));
+              orbitState.current.target.add(u.multiplyScalar(dy * panningSpeed));
               doUpdateCamera();
             }
 
@@ -573,6 +613,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       if (edgesRef.current) {
         if (scene) scene.remove(edgesRef.current);
         edgesRef.current.geometry.dispose();
+        (edgesRef.current.material as THREE.Material).dispose();
         edgesRef.current = null;
       }
 
@@ -590,15 +631,45 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         (originHelperRef.current.material as THREE.Material).dispose();
         originHelperRef.current = null;
       }
+
+      if (gridRef.current) {
+        if (scene) scene.remove(gridRef.current);
+        gridRef.current.geometry.dispose();
+        (gridRef.current.material as THREE.Material).dispose();
+        gridRef.current = null;
+      }
+
+      if (axesRef.current) {
+        if (scene) scene.remove(axesRef.current);
+        axesRef.current.geometry.dispose();
+        (axesRef.current.material as THREE.Material).dispose();
+        axesRef.current = null;
+      }
     };
 
-    // ═══════════════════════════════════════════════════════════════
-    //  CLEANUP ON UNMOUNT
-    // ═══════════════════════════════════════════════════════════════
+    // ── Unmount-only cleanup ─────────────────────────────────────
     useEffect(() => {
       return () => {
         if (rafRef.current) cancelAnimationFrame(rafRef.current);
         if (rendererRef.current) rendererRef.current.dispose();
+        if (sceneRef.current) {
+          const scene = sceneRef.current;
+          scene.traverse((child) => {
+            if ((child as THREE.Light).isLight) {
+              if (child instanceof THREE.SpotLight) child.dispose();
+            }
+          });
+          scene.clear();
+          sceneRef.current = null;
+        }
+        disposeMesh();
+        if (geometry) geometry.dispose();
+      };
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    // Geometry lifecycle cleanup
+    useEffect(() => {
+      return () => {
         disposeMesh();
         if (geometry) geometry.dispose();
       };
@@ -627,7 +698,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       geometry.computeBoundingBox();
       geometry.computeBoundingSphere();
 
-      // ─── Create mesh and place at origin ─────────────────────────
+      // ─── Create mesh and apply transforms ──────────────────────────
       const material = new THREE.MeshPhongMaterial({
         color: new THREE.Color(settings.modelColor),
         wireframe: settings.wireframe,
@@ -636,7 +707,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       });
 
       const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(0, 0, 0);
+      const { pos, rot } = modelTransformRef.current;
+      mesh.position.set(pos.x, pos.y, pos.z);
+      mesh.rotation.set(THREE.MathUtils.degToRad(rot.x), THREE.MathUtils.degToRad(rot.y), THREE.MathUtils.degToRad(rot.z));
       scene.add(mesh);
       modelRef.current = mesh;
 
@@ -647,7 +720,8 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
           color: new THREE.Color(settings.modelColor).multiplyScalar(0.5),
         });
         const edges = new THREE.LineSegments(edgesGeom, edgesMat);
-        edges.position.set(0, 0, 0);
+        edges.position.set(pos.x, pos.y, pos.z);
+        edges.rotation.set(THREE.MathUtils.degToRad(rot.x), THREE.MathUtils.degToRad(rot.y), THREE.MathUtils.degToRad(rot.z));
         scene.add(edges);
         edgesRef.current = edges;
       }
@@ -667,12 +741,15 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       orbitState.current.phi = DEFAULT_PHI;
       orbitState.current.target.set(0, 0, 0);
 
-      // If layout dimensions are available, fit now; otherwise mark pending
+      // Apply a centered initial camera pose immediately so the model
+      // appears in the middle of the viewport even before layout-based fitting.
+      needsFitRef.current = true;
       const { width: w, height: h } = dimsRef.current;
       if (w > 0 && h > 0) {
         fitCameraToModel();
+        needsFitRef.current = false;
       } else {
-        needsFitRef.current = true;
+        updateCameraPosition();
       }
 
       buildDebugHelpers();
@@ -719,7 +796,8 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
       if (axesRef.current) {
         scene.remove(axesRef.current);
-        axesRef.current.dispose();
+        axesRef.current.geometry.dispose();
+        (axesRef.current.material as THREE.Material).dispose();
         axesRef.current = null;
       }
 
@@ -739,7 +817,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         const renderer = new Renderer({ gl });
         renderer.setPixelRatio(PixelRatio.get());
         renderer.shadowMap.enabled = true;
-        renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+        renderer.shadowMap.type = THREE.PCFShadowMap;
         rendererRef.current = renderer;
 
         const scene = new THREE.Scene();
@@ -750,9 +828,12 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         const { width: initW, height: initH } = dimsRef.current;
         const safeAspect = Math.max(initW / Math.max(initH, 1), 0.01);
         const camera = new THREE.PerspectiveCamera(DEFAULT_FOV, safeAspect, 0.1, 2000);
-        camera.position.set(50, 50, 50);
-        camera.lookAt(0, 0, 0);
         cameraRef.current = camera;
+        orbitState.current.theta = DEFAULT_THETA;
+        orbitState.current.phi = DEFAULT_PHI;
+        orbitState.current.target.set(0, 0, 0);
+        orbitState.current.radius = 50;
+        updateCameraPosition();
 
         // Lights
         const ambientLight = new THREE.AmbientLight(0xffffff, settings.intensity / 2);
@@ -831,11 +912,13 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         orthoCam.position.copy(current.position);
         orthoCam.lookAt(orbitState.current.target);
         cameraRef.current = orthoCam;
+        (current as any).dispose?.();
       } else if (!isOrtho && current instanceof THREE.OrthographicCamera) {
         const perspCam = new THREE.PerspectiveCamera(DEFAULT_FOV, safeAspect, 0.1, 2000);
         perspCam.position.copy(current.position);
         perspCam.lookAt(orbitState.current.target);
         cameraRef.current = perspCam;
+        (current as any).dispose?.();
       }
 
       updateCameraPosition();
@@ -853,14 +936,18 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       if (rendererRef.current) {
         rendererRef.current.setSize(w, h);
       }
-      if (cameraRef.current instanceof THREE.PerspectiveCamera) {
-        cameraRef.current.aspect = w / Math.max(h, 1);
-        cameraRef.current.updateProjectionMatrix();
-      }
 
-      // If a fit was deferred because dims were 0, execute it now
-      if (w > 0 && h > 0 && needsFitRef.current && modelRef.current && geometry) {
-        fitCameraToModel();
+      if (w > 0 && h > 0) {
+        // Always re-fit when a model is loaded so that any layout change
+        // (initial mount, orientation change, etc.) keeps the model centered.
+        if (modelRef.current && geometry) {
+          fitCameraToModel();
+          needsFitRef.current = false;
+        } else if (cameraRef.current instanceof THREE.PerspectiveCamera) {
+          // No model yet — just keep the aspect ratio correct.
+          cameraRef.current.aspect = w / Math.max(h, 1);
+          cameraRef.current.updateProjectionMatrix();
+        }
       }
     }, [fitCameraToModel, geometry]);
 

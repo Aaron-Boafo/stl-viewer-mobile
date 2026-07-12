@@ -26,14 +26,7 @@ const FEATURES = [
   { icon: "star-outline", title: "Recents & Favorites", desc: "Quickly reload files from local persistence for rapid access" },
 ];
 
-// Open source dependencies data
-const DEPENDENCIES = [
-  { name: "React Native", version: "0.81.5" },
-  { name: "Expo SDK", version: "54.0.0" },
-  { name: "Three.js", version: "r185" },
-  { name: "Expo GL & Three", version: "16.0.0 / 8.0.0" },
-  { name: "TypeScript", version: "5.9.3" },
-];
+
 
 // Helper to open URLs/mails safely
 const openURL = async (url: string) => {
@@ -114,7 +107,7 @@ export default function AboutScreen() {
   const slideAnim = useRef(new Animated.Value(20)).current;
 
   useEffect(() => {
-    Animated.parallel([
+    const anim = Animated.parallel([
       Animated.timing(fadeAnim, {
         toValue: 1,
         duration: 550,
@@ -125,7 +118,9 @@ export default function AboutScreen() {
         duration: 550,
         useNativeDriver: true,
       }),
-    ]).start();
+    ]);
+    anim.start();
+    return () => anim.stop();
   }, []);
 
   // Dynamically grab version metadata or fallback safely
@@ -136,7 +131,7 @@ export default function AboutScreen() {
   return (
     <SafeAreaView style={styles.safeArea}>
       <Stack.Screen options={{ headerShown: false }} />
-      
+
       {/* Header */}
       <View style={styles.header}>
         <View
@@ -153,7 +148,7 @@ export default function AboutScreen() {
 
       <ScrollView style={styles.scrollView} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <Animated.View style={[styles.animatedContent, { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }]}>
-          
+
           {/* Brand/Logo Card */}
           <View style={styles.brandContainer}>
             <View style={styles.logoBadge}>
@@ -247,7 +242,7 @@ export default function AboutScreen() {
           {/* System & Build Specs Card */}
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Application Specs</Text>
-            
+
             <View style={styles.specRow}>
               <Text style={styles.specLabel}>Application Name</Text>
               <Text style={styles.specVal}>STL Pro</Text>
@@ -279,26 +274,26 @@ export default function AboutScreen() {
             </View>
           </View>
 
-          {/* Open Source Licenses Card */}
-          <View style={styles.card}>
-            <Text style={styles.cardTitle}>Open Source Technologies</Text>
-            <Text style={styles.cardSubtext}>
-              This app is made possible by these incredible open-source packages:
-            </Text>
-            {DEPENDENCIES.map((dep, index) => (
-              <View key={index} style={styles.specRow}>
-                <Text style={styles.specLabel}>{dep.name}</Text>
-                <Text style={styles.specVal}>{dep.version}</Text>
-              </View>
-            ))}
-          </View>
-
           {/* Privacy statement card */}
           <View style={styles.card}>
             <Text style={styles.cardTitle}>Privacy Policy</Text>
             <Text style={styles.privacyText}>
-              This application works completely offline. No personal data is ever collected, stored, or transmitted outside of your device. No analytics, tracking services, or telemetry modules are included.
+              STL Pro is built from the ground up with a strict privacy-first philosophy. Since you might be working with sensitive, proprietary, or personal 3D models, we ensure that you have complete control over your data.
             </Text>
+            <View style={{ marginTop: 12, gap: 8 }}>
+              <Text style={styles.privacyText}>
+                1. Fully Offline Operation: All processing, parsing, and rendering of your 3D models happen locally on your device's hardware.
+              </Text>
+              <Text style={styles.privacyText}>
+                2. Zero Data Collection: We do not collect, harvest, or store any personal information, usage metrics, or file metadata.
+              </Text>
+              <Text style={styles.privacyText}>
+                3. No External Transmission: Your files never leave your device. There are no cloud backups or background uploads of your models.
+              </Text>
+              <Text style={styles.privacyText}>
+                4. Analytics-Free: This app is completely free of third-party tracking services, crash reporters, or telemetry modules.
+              </Text>
+            </View>
           </View>
 
           {/* Copyright footer */}

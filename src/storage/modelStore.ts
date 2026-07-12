@@ -16,9 +16,6 @@ export const setStats = (stats: ModelStats | null) => {
 };
 
 export const clearStore = () => {
-  if (currentGeometry) {
-    currentGeometry.dispose();
-  }
   currentGeometry = null;
   currentStats = null;
 };

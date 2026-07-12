@@ -5,7 +5,7 @@ import { File } from "expo-file-system";
 import { computeStats } from "../utils/stlUtils";
 import { ModelStats } from "../types";
 import { saveRecentFile, saveLastModel } from "../storage/asyncStorage";
-import { setGeometry, setStats, clearStore } from "../storage/modelStore";
+import { setGeometry, setStats } from "../storage/modelStore";
 
 export const useSTL = () => {
   const [geometry, setGeometryState] = useState<THREE.BufferGeometry | null>(null);
@@ -19,7 +19,8 @@ export const useSTL = () => {
       geometryRef.current.dispose();
       geometryRef.current = null;
     }
-    clearStore();
+    setGeometry(null);
+    setStats(null);
     setGeometryState(null);
     setStatsState(null);
   }, []);

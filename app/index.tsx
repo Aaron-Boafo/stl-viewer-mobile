@@ -243,6 +243,10 @@ export default function HomeScreen() {
     return new THREE.TorusKnotGeometry(8, 2.5, 100, 16);
   }, []);
 
+  useEffect(() => {
+    return () => practiceGeometry.dispose();
+  }, [practiceGeometry]);
+
   const sandboxSettings: ViewerSettings = useMemo(() => ({
     wireframe: false,
     showEdges: true,
