@@ -75,6 +75,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     const [debugInfo, setDebugInfo] = useState({
       cameraPos: { x: 0, y: 0, z: 0 },
       targetPos: { x: 0, y: 0, z: 0 },
+      cameraStats: { fov: 0, aspect: 0, near: 0, far: 0 },
     });
 
     // ── Orbit state (mutable ref, not React state) ─────────────────
@@ -135,6 +136,12 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
             y: parseFloat(target.y.toFixed(1)),
             z: parseFloat(target.z.toFixed(1)),
           },
+          cameraStats: camera instanceof THREE.PerspectiveCamera ? {
+            fov: camera.fov,
+            aspect: parseFloat(camera.aspect.toFixed(2)),
+            near: camera.near,
+            far: camera.far
+          } : { fov: 0, aspect: 0, near: 0, far: 0 }
         });
       }
     }, [settings.showDebug]);
@@ -180,20 +187,27 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
 
       if (settings.showDebug && modelRef.current && geometry) {
-        // Bounding box (emerald wireframe)
-        const boxHelper = new THREE.BoxHelper(modelRef.current, 0x22c55e);
-        scene.add(boxHelper);
-        boxHelperRef.current = boxHelper;
+        // "Placeholder Strategy" (from article) - A purple wireframe box independent of the complex geometry
+        // to verify that the camera is correctly pointed at the right location and clipping planes are okay.
+        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+        const bSphere = geometry.boundingSphere!;
+        
+        const phSize = bSphere.radius * 1.5;
+        const placeholderGeom = new THREE.BoxGeometry(phSize, phSize, phSize);
+        const placeholderMat = new THREE.MeshBasicMaterial({ color: 0xff00ff, wireframe: true });
+        const placeholder = new THREE.Mesh(placeholderGeom, placeholderMat);
+        scene.add(placeholder);
+        boxHelperRef.current = placeholder as any;
 
         // Bounding sphere (muted wireframe)
         if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-        const bSphere = geometry.boundingSphere!;
-        const sGeom = new THREE.SphereGeometry(bSphere.radius || 1, 16, 16);
+        const bs2 = geometry.boundingSphere!;
+        const sGeom = new THREE.SphereGeometry(bs2.radius || 1, 16, 16);
         const sMat = new THREE.MeshBasicMaterial({
           color: 0x71717a, wireframe: true, transparent: true, opacity: 0.15,
         });
         const sMesh = new THREE.Mesh(sGeom, sMat);
-        sMesh.position.copy(bSphere.center); // should be (0,0,0)
+        sMesh.position.copy(bs2.center); // should be (0,0,0)
         scene.add(sMesh);
         sphereHelperRef.current = sMesh;
 
@@ -514,6 +528,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
       camera.position.set(x, y, z);
       camera.lookAt(target);
+      console.log("move: " + x.toFixed(1) + ", " + y.toFixed(1) + ", " + z.toFixed(1));
 
       const { width: w, height: h } = dimsRef.current;
       const aspect = Math.max(w / Math.max(h, 1), 0.01);
@@ -699,12 +714,16 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       geometry.computeBoundingSphere();
 
       // ─── Create mesh and apply transforms ──────────────────────────
-      const material = new THREE.MeshPhongMaterial({
-        color: new THREE.Color(settings.modelColor),
-        wireframe: settings.wireframe,
-        side: THREE.DoubleSide,
-        flatShading: true,
-      });
+      // "Isolate and Simplify" (from article) - Override material when debugging
+      // MeshNormalMaterial ignores lights, allowing us to rule out lighting issues.
+      const material = settings.showDebug
+        ? new THREE.MeshNormalMaterial({ wireframe: settings.wireframe, side: THREE.DoubleSide, flatShading: true })
+        : new THREE.MeshPhongMaterial({
+            color: new THREE.Color(settings.modelColor),
+            wireframe: settings.wireframe,
+            side: THREE.DoubleSide,
+            flatShading: true,
+          });
 
       const mesh = new THREE.Mesh(geometry, material);
       const { pos, rot } = modelTransformRef.current;
@@ -824,10 +843,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         scene.background = new THREE.Color(settings.backgroundColor);
         sceneRef.current = scene;
 
-        // Create camera with current dimensions (may be 0 initially)
-        const { width: initW, height: initH } = dimsRef.current;
-        const safeAspect = Math.max(initW / Math.max(initH, 1), 0.01);
-        const camera = new THREE.PerspectiveCamera(DEFAULT_FOV, safeAspect, 0.1, 2000);
+        // Create camera with dynamic aspect ratio based on GL buffer
+        const aspect = gl.drawingBufferWidth / gl.drawingBufferHeight;
+        const camera = new THREE.PerspectiveCamera(DEFAULT_FOV, aspect, 0.1, 1000);
         cameraRef.current = camera;
         orbitState.current.theta = DEFAULT_THETA;
         orbitState.current.phi = DEFAULT_PHI;
@@ -908,13 +926,13 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       const safeAspect = Math.max(w / Math.max(h, 1), 0.01);
 
       if (isOrtho && current instanceof THREE.PerspectiveCamera) {
-        const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 2000);
+        const orthoCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 1000);
         orthoCam.position.copy(current.position);
         orthoCam.lookAt(orbitState.current.target);
         cameraRef.current = orthoCam;
         (current as any).dispose?.();
       } else if (!isOrtho && current instanceof THREE.OrthographicCamera) {
-        const perspCam = new THREE.PerspectiveCamera(DEFAULT_FOV, safeAspect, 0.1, 2000);
+        const perspCam = new THREE.PerspectiveCamera(DEFAULT_FOV, safeAspect, 0.1, 1000);
         perspCam.position.copy(current.position);
         perspCam.lookAt(orbitState.current.target);
         cameraRef.current = perspCam;
@@ -968,6 +986,8 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
             {geometry.boundingSphere && (
               <Text style={styles.debugText}>SPHERE R: {geometry.boundingSphere.radius.toFixed(1)}</Text>
             )}
+            <Text style={styles.debugText}>FRUSTUM: fov={debugInfo.cameraStats.fov}, aspect={debugInfo.cameraStats.aspect}</Text>
+            <Text style={styles.debugText}>CLIP: near={debugInfo.cameraStats.near}, far={debugInfo.cameraStats.far}</Text>
           </View>
         )}
       </View>

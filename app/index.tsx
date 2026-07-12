@@ -9,7 +9,7 @@ import {
   Image,
 } from "react-native";
 import styles from "../styles/indexStyles";
-import { router, Stack } from "expo-router";
+import { router, Stack, useFocusEffect } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
 import { Ionicons } from "@expo/vector-icons";
 import { useSTL } from "../src/hooks/useSTL";
@@ -259,9 +259,11 @@ export default function HomeScreen() {
     showDebug: false,
   }), [showSandboxGrid]);
 
-  useEffect(() => {
-    loadRecentAndFavorites();
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      loadRecentAndFavorites();
+    }, [])
+  );
 
   const loadRecentAndFavorites = async () => {
     const [recent, favs] = await Promise.all([

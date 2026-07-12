@@ -2,6 +2,7 @@ import React, { useState, useCallback, useEffect, useRef } from "react";
 import {
   View,
   Text,
+  Pressable,
 } from "react-native";
 import styles from "../styles/viewerStyles";
 import { router, Stack } from "expo-router";
@@ -10,6 +11,7 @@ import * as Sharing from "expo-sharing";
 import { STLViewer, STLViewerHandle } from "../src/components/STLViewer";
 import { ModelStatsPanel } from "../src/components/ModelStatsPanel";
 import { IconButton } from "../src/components/IconButton";
+import { TransformPanel, TransformState } from "../src/components/TransformPanel";
 import { getGeometry, getStats } from "../src/storage/modelStore";
 import {
   getSettings,
@@ -36,6 +38,11 @@ export default function ViewerScreen() {
 
   const [settings, setSettings] = useState<ViewerSettings>(DEFAULT_SETTINGS);
   const [showStats, setShowStats] = useState(false);
+  const [showTransform, setShowTransform] = useState(false);
+  const [modelTransform, setModelTransform] = useState<TransformState>({
+    pos: { x: 0, y: 0, z: 0 },
+    rot: { x: 0, y: 0, z: 0 },
+  });
 
   useEffect(() => {
     getSettings().then((saved) => {
@@ -78,6 +85,26 @@ export default function ViewerScreen() {
     viewerRef.current?.resetCamera();
   }, []);
 
+  const handleUpdateTransform = useCallback(
+    (type: "pos" | "rot", axis: "x" | "y" | "z", value: number) => {
+      setModelTransform((prev) => {
+        const next = { ...prev, [type]: { ...prev[type], [axis]: value } };
+        if (type === "pos") {
+          viewerRef.current?.setModelPosition(next.pos.x, next.pos.y, next.pos.z);
+        } else {
+          viewerRef.current?.setModelRotation(next.rot.x, next.rot.y, next.rot.z);
+        }
+        return next;
+      });
+    },
+    []
+  );
+
+  const handleResetTransform = useCallback(() => {
+    setModelTransform({ pos: { x: 0, y: 0, z: 0 }, rot: { x: 0, y: 0, z: 0 } });
+    viewerRef.current?.resetModelTransform();
+  }, []);
+
   const handleGoBack = useCallback(() => {
     router.back();
   }, []);
@@ -92,9 +119,9 @@ export default function ViewerScreen() {
           <Text style={styles.emptySubtext}>
             Go back and select an STL file
           </Text>
-          <View style={styles.backButton} onTouchEnd={handleGoBack}>
+          <Pressable style={styles.backButton} onPress={handleGoBack}>
             <Text style={styles.backButtonText}>Go Back</Text>
-          </View>
+          </Pressable>
         </View>
       </View>
     );
@@ -137,10 +164,26 @@ export default function ViewerScreen() {
         />
       )}
 
+      {showTransform && (
+        <TransformPanel
+          transform={modelTransform}
+          onUpdate={handleUpdateTransform}
+          onReset={handleResetTransform}
+          onClose={() => setShowTransform(false)}
+        />
+      )}
+
       <View style={styles.bottomToolbar}>
         <IconButton
           icon="home-outline"
           onPress={handleHomeView}
+          size={18}
+          style={styles.bottomButton}
+        />
+        <IconButton
+          icon="move"
+          onPress={() => setShowTransform(!showTransform)}
+          active={showTransform}
           size={18}
           style={styles.bottomButton}
         />
