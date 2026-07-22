@@ -12,19 +12,19 @@ import styles from "../styles/indexStyles";
 import { router, Stack, useFocusEffect } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
 import { Ionicons } from "@expo/vector-icons";
-import { useSTL } from "../src/hooks/useSTL";
-import { FloatingActionButton } from "../src/components/FloatingActionButton";
-import { ModelStats, ViewerSettings } from "../src/types";
-import { formatBytes } from "../src/utils/stlUtils";
+import { useSTL } from "../hooks/useSTL";
+import { FloatingActionButton } from "../components/FloatingActionButton";
+import { ModelStats, ViewerSettings } from "../types";
+import { formatBytes } from "../utils/stlUtils";
 import {
   getRecentFiles,
   clearRecentFiles,
   getFavorites,
-} from "../src/storage/asyncStorage";
-import { STLViewer, STLViewerHandle } from "../src/components/STLViewer";
+} from "../storage/asyncStorage";
+import { STLViewer, STLViewerHandle } from "../components/STLViewer";
 import * as THREE from "three";
 
-const GestureAnimation: React.FC<{ type: "rotate" | "zoom" | "pan" | "double-tap" }> = ({ type }) => {
+const GestureAnimation: React.FC<{ type: "rotate" | "zoom" | "pan" }> = ({ type }) => {
   const rotateX = useRef(new Animated.Value(-15)).current;
   const rotateOpacity = useRef(new Animated.Value(0)).current;
 
@@ -33,9 +33,6 @@ const GestureAnimation: React.FC<{ type: "rotate" | "zoom" | "pan" | "double-tap
 
   const panY = useRef(new Animated.Value(15)).current;
   const panOpacity = useRef(new Animated.Value(0)).current;
-
-  const tapScale = useRef(new Animated.Value(0.5)).current;
-  const tapOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     let anim: Animated.CompositeAnimation | null = null;
@@ -97,30 +94,6 @@ const GestureAnimation: React.FC<{ type: "rotate" | "zoom" | "pan" | "double-tap
             ]),
           ]),
           Animated.delay(300),
-        ])
-      );
-      anim.start();
-    } else if (type === "double-tap") {
-      const singleTap = (delay: number) =>
-        Animated.sequence([
-          Animated.delay(delay),
-          Animated.parallel([
-            Animated.sequence([
-              Animated.timing(tapScale, { toValue: 1.2, duration: 150, useNativeDriver: true }),
-              Animated.timing(tapScale, { toValue: 0.8, duration: 100, useNativeDriver: true }),
-            ]),
-            Animated.sequence([
-              Animated.timing(tapOpacity, { toValue: 0.8, duration: 80, useNativeDriver: true }),
-              Animated.timing(tapOpacity, { toValue: 0, duration: 170, useNativeDriver: true }),
-            ]),
-          ]),
-        ]);
-
-      anim = Animated.loop(
-        Animated.sequence([
-          singleTap(0),
-          singleTap(80),
-          Animated.delay(1000),
         ])
       );
       anim.start();
@@ -211,18 +184,6 @@ const GestureAnimation: React.FC<{ type: "rotate" | "zoom" | "pan" | "double-tap
             />
           </>
         );
-      case "double-tap":
-        return (
-          <Animated.View
-            style={[
-              styles.touchDot,
-              {
-                transform: [{ scale: tapScale }],
-                opacity: tapOpacity,
-              },
-            ]}
-          />
-        );
     }
   };
 
@@ -233,7 +194,7 @@ export default function HomeScreen() {
   const { loadSTL, loading, error, clearModel } = useSTL();
   const [recentFiles, setRecentFiles] = useState<ModelStats[]>([]);
   const [favorites, setFavorites] = useState<ModelStats[]>([]);
-  
+
   const scrollRef = useRef<ScrollView>(null);
   const sandboxRef = useRef<STLViewerHandle>(null);
   const [showSandboxGrid, setShowSandboxGrid] = useState(true);
@@ -414,7 +375,7 @@ export default function HomeScreen() {
           <Text style={styles.sectionTitle}>
             <Ionicons name="compass-outline" size={14} color="#71717a" /> Navigation Guide
           </Text>
-          
+
           <View style={styles.tutorialContainer}>
             {/* Gesture 1: Rotate */}
             <View style={styles.gestureCard}>
@@ -445,17 +406,6 @@ export default function HomeScreen() {
                 <Text style={styles.gestureTitle}>Pan Camera</Text>
                 <Text style={styles.gestureDesc}>
                   Drag with <Text style={styles.boldText}>two fingers</Text> to shift the camera focus center.
-                </Text>
-              </View>
-            </View>
-
-            {/* Gesture 4: Reset */}
-            <View style={styles.gestureCard}>
-              <GestureAnimation type="double-tap" />
-              <View style={styles.gestureDetails}>
-                <Text style={styles.gestureTitle}>Reset / Frame View</Text>
-                <Text style={styles.gestureDesc}>
-                  <Text style={styles.boldText}>Double tap</Text> anywhere to center and fit the model to screen.
                 </Text>
               </View>
             </View>

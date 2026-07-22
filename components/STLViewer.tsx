@@ -1,5 +1,6 @@
 import React, { useRef, useCallback, useEffect, useState, forwardRef, useImperativeHandle } from "react";
-import { View, Text, PanResponder, StyleSheet, LayoutChangeEvent, PixelRatio } from "react-native";
+import { View, Text, PanResponder, LayoutChangeEvent, PixelRatio } from "react-native";
+import styles from "../styles/stlViewerStyles";
 import { GLView, ExpoWebGLRenderingContext, SnapshotOptions } from "expo-gl";
 import { Renderer } from "expo-three";
 import * as THREE from "three";
@@ -64,7 +65,6 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
     // ── Touch tracking ─────────────────────────────────────────────
     const lastTouchCount = useRef(0);
-    const lastTapRef = useRef(0);
 
     // ── Reusable vectors for gesture hot-path ─────────────────────
     const _dir = useRef(new THREE.Vector3()).current;
@@ -389,19 +389,6 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
         onPanResponderGrant: (evt) => {
           const touch = evt.nativeEvent;
-          const now = Date.now();
-
-          // Double-tap → reset view
-          if (now - lastTapRef.current < 300) {
-            // Use refs directly to avoid stale closure
-            orbitState.current.theta = DEFAULT_THETA;
-            orbitState.current.phi = DEFAULT_PHI;
-            orbitState.current.target.set(0, 0, 0);
-            // We can't call fitCameraToModel from a static PanResponder,
-            // so we replicate the essential camera update here.
-            doFitCamera();
-          }
-          lastTapRef.current = now;
 
           orbitState.current.lastTouch = { x: touch.pageX, y: touch.pageY };
           orbitState.current.isPanning = false;
@@ -997,37 +984,3 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
 STLViewer.displayName = "STLViewer";
 
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  glView: {
-    flex: 1,
-  },
-  gestureOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 10,
-  },
-  debugHud: {
-    position: "absolute",
-    top: 110,
-    left: 12,
-    backgroundColor: "rgba(9, 9, 11, 0.75)",
-    padding: 8,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#27272a",
-    zIndex: 30,
-    pointerEvents: "none",
-  },
-  debugText: {
-    fontFamily: "monospace",
-    fontSize: 10,
-    color: "#a1a1aa",
-    lineHeight: 14,
-  },
-});

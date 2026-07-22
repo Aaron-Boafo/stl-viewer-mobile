@@ -7,12 +7,12 @@ import {
 import styles from "../styles/settingsStyles";
 import { router, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { Toggle } from "../src/components/Toggle";
+import { Toggle } from "../components/Toggle";
 import {
   getSettings,
   saveSettings,
-} from "../src/storage/asyncStorage";
-import { ViewerSettings } from "../src/types";
+} from "../storage/asyncStorage";
+import { ViewerSettings } from "../types";
 
 const DEFAULT_SETTINGS: ViewerSettings = {
   wireframe: false,

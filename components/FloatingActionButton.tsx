@@ -1,12 +1,11 @@
 import React, { useRef, useEffect } from "react";
 import {
   TouchableOpacity,
-  StyleSheet,
   Animated,
-  Platform,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import styles from "../styles/floatingActionButtonStyles";
 
 interface FloatingActionButtonProps {
   onPress: () => void;
@@ -89,26 +88,3 @@ export const FloatingActionButton: React.FC<FloatingActionButtonProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
-  container: {
-    position: "absolute",
-    zIndex: 100,
-    elevation: 8,
-  },
-  button: {
-    backgroundColor: "#22c55e",
-    alignItems: "center",
-    justifyContent: "center",
-    ...Platform.select({
-      ios: {
-        shadowColor: "#22c55e",
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.35,
-        shadowRadius: 8,
-      },
-      android: {
-        elevation: 8,
-      },
-    }),
-  },
-});

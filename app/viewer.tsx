@@ -8,16 +8,16 @@ import styles from "../styles/viewerStyles";
 import { router, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import * as Sharing from "expo-sharing";
-import { STLViewer, STLViewerHandle } from "../src/components/STLViewer";
-import { ModelStatsPanel } from "../src/components/ModelStatsPanel";
-import { IconButton } from "../src/components/IconButton";
-import { TransformPanel, TransformState } from "../src/components/TransformPanel";
-import { getGeometry, getStats } from "../src/storage/modelStore";
+import { STLViewer, STLViewerHandle } from "../components/STLViewer";
+import { ModelStatsPanel } from "../components/ModelStatsPanel";
+import { IconButton } from "../components/IconButton";
+import { TransformPanel, TransformState } from "../components/TransformPanel";
+import { getGeometry, getStats } from "../storage/modelStore";
 import {
   getSettings,
   saveSettings,
-} from "../src/storage/asyncStorage";
-import { ViewerSettings } from "../src/types";
+} from "../storage/asyncStorage";
+import { ViewerSettings } from "../types";
 
 const DEFAULT_SETTINGS: ViewerSettings = {
   wireframe: false,

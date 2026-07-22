@@ -7,8 +7,8 @@ import {
 import styles from "../styles/modelInfoStyles";
 import { router, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import { getStats } from "../src/storage/modelStore";
-import { formatBytes } from "../src/utils/stlUtils";
+import { getStats } from "../storage/modelStore";
+import { formatBytes } from "../utils/stlUtils";
 
 export default function ModelInfoScreen() {
   const stats = getStats();
