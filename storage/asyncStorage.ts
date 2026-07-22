@@ -67,18 +67,7 @@ export const isFavorite = async (stats: ModelStats): Promise<boolean> => {
   }
 };
 
-export const getSettings = async (): Promise<ViewerSettings | null> => {
-  try {
-    const data = await AsyncStorage.getItem(KEYS.SETTINGS);
-    return data ? JSON.parse(data) : null;
-  } catch {
-    return null;
-  }
-};
 
-export const saveSettings = async (settings: ViewerSettings): Promise<void> => {
-  await AsyncStorage.setItem(KEYS.SETTINGS, JSON.stringify(settings));
-};
 
 export const getLastModel = async (): Promise<ModelStats | null> => {
   try {

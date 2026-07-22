@@ -1,7 +1,8 @@
 import React, { useRef, useCallback, useEffect, useState, forwardRef, useImperativeHandle } from "react";
 import { View, Text, PanResponder, LayoutChangeEvent, PixelRatio } from "react-native";
 import styles from "../styles/stlViewerStyles";
-import { GLView, ExpoWebGLRenderingContext, SnapshotOptions } from "expo-gl";
+import { GLView } from "expo-gl";
+import type { ExpoWebGLRenderingContext, SnapshotOptions } from "expo-gl";
 import { Renderer } from "expo-three";
 import * as THREE from "three";
 import { ViewerSettings } from "../types";

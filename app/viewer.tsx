@@ -13,51 +13,22 @@ import { ModelStatsPanel } from "../components/ModelStatsPanel";
 import { IconButton } from "../components/IconButton";
 import { TransformPanel, TransformState } from "../components/TransformPanel";
 import { getGeometry, getStats } from "../storage/modelStore";
-import {
-  getSettings,
-  saveSettings,
-} from "../storage/asyncStorage";
-import { ViewerSettings } from "../types";
+import { useSettingsStore } from "../storage/settingsStore";
 
-const DEFAULT_SETTINGS: ViewerSettings = {
-  wireframe: false,
-  showEdges: true,
-  showGrid: true,
-  showAxes: true,
-  orthographic: false,
-  backgroundColor: "#0a0a0a",
-  modelColor: "#86efac",
-  intensity: 1,
-  showDebug: false,
-};
+
 
 export default function ViewerScreen() {
   const geometry = getGeometry();
   const stats = getStats();
   const viewerRef = useRef<STLViewerHandle>(null);
 
-  const [settings, setSettings] = useState<ViewerSettings>(DEFAULT_SETTINGS);
+  const { settings, updateSetting } = useSettingsStore();
   const [showStats, setShowStats] = useState(false);
   const [showTransform, setShowTransform] = useState(false);
   const [modelTransform, setModelTransform] = useState<TransformState>({
     pos: { x: 0, y: 0, z: 0 },
     rot: { x: 0, y: 0, z: 0 },
   });
-
-  useEffect(() => {
-    getSettings().then((saved) => {
-      if (saved) setSettings(saved);
-    });
-  }, []);
-
-  const updateSetting = useCallback(
-    <K extends keyof ViewerSettings>(key: K, value: ViewerSettings[K]) => {
-      const next = { ...settings, [key]: value };
-      setSettings(next);
-      saveSettings(next);
-    },
-    [settings]
-  );
 
   const handleScreenshot = useCallback(async () => {
     const uri = await viewerRef.current?.takeScreenshot();

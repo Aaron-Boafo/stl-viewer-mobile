@@ -8,41 +8,12 @@ import styles from "../styles/settingsStyles";
 import { router, Stack } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
 import { Toggle } from "../components/Toggle";
-import {
-  getSettings,
-  saveSettings,
-} from "../storage/asyncStorage";
-import { ViewerSettings } from "../types";
+import { useSettingsStore } from "../storage/settingsStore";
 
-const DEFAULT_SETTINGS: ViewerSettings = {
-  wireframe: false,
-  showEdges: true,
-  showGrid: true,
-  showAxes: true,
-  orthographic: false,
-  backgroundColor: "#0a0a0a",
-  modelColor: "#86efac",
-  intensity: 1,
-  showDebug: false,
-};
+
 
 export default function SettingsScreen() {
-  const [settings, setSettings] = useState<ViewerSettings>(DEFAULT_SETTINGS);
-
-  useEffect(() => {
-    getSettings().then((saved) => {
-      if (saved) setSettings(saved);
-    });
-  }, []);
-
-  const updateSetting = useCallback(
-    <K extends keyof ViewerSettings>(key: K, value: ViewerSettings[K]) => {
-      const next = { ...settings, [key]: value };
-      setSettings(next);
-      saveSettings(next);
-    },
-    [settings]
-  );
+  const { settings, updateSetting } = useSettingsStore();
 
   return (
     <View style={styles.container}>
