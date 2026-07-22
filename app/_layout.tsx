@@ -4,12 +4,17 @@ import { StatusBar } from "expo-status-bar";
 import * as SplashScreen from "expo-splash-screen";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import styles from "../styles/layoutStyles";
+import { FileAssociationService } from "../utils/fileAssociationService";
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
   useEffect(() => {
     SplashScreen.hideAsync();
+    
+    // Initialize STL file associations listener for cold and warm launches
+    const cleanup = FileAssociationService.init();
+    return cleanup;
   }, []);
 
   return (

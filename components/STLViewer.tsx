@@ -84,8 +84,10 @@ export function fitCameraToObject(
   const fitRadius = Math.max(distance * FIT_PADDING, 5);
   controls.radius = fitRadius;
 
-  camera.near = Math.max(fitRadius / 100, 0.01);
-  camera.far = Math.max(fitRadius * 10, 100);
+  if (camera instanceof THREE.PerspectiveCamera || camera instanceof THREE.OrthographicCamera) {
+    camera.near = Math.max(fitRadius / 100, 0.01);
+    camera.far = Math.max(fitRadius * 10, 100);
+  }
 
   if (camera instanceof THREE.PerspectiveCamera) {
     camera.aspect = finalAspect;

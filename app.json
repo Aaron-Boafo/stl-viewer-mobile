@@ -9,7 +9,61 @@
     "scheme": "stl-viewer",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.baroncodes.stlviewer"
+      "bundleIdentifier": "com.baroncodes.stlviewer",
+      "infoPlist": {
+        "CFBundleDocumentTypes": [
+          {
+            "CFBundleTypeName": "3D STL Model",
+            "CFBundleTypeRole": "Viewer",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.standard-tesselated-geometry-format",
+              "public.standard-tessellated-geometry-format",
+              "com.baroncodes.stl"
+            ]
+          }
+        ],
+        "UTImportedTypeDeclarations": [
+          {
+            "UTTypeIdentifier": "public.standard-tessellated-geometry-format",
+            "UTTypeDescription": "Stereolithography 3D Model",
+            "UTTypeConformsTo": [
+              "public.data",
+              "public.3d-content"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "stl",
+                "STL"
+              ],
+              "public.mime-type": [
+                "model/stl",
+                "application/sla",
+                "model/x-sla"
+              ]
+            }
+          },
+          {
+            "UTTypeIdentifier": "public.standard-tesselated-geometry-format",
+            "UTTypeDescription": "Stereolithography 3D Model",
+            "UTTypeConformsTo": [
+              "public.data",
+              "public.3d-content"
+            ],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": [
+                "stl",
+                "STL"
+              ],
+              "public.mime-type": [
+                "model/stl",
+                "application/sla",
+                "model/x-sla"
+              ]
+            }
+          }
+        ]
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -25,6 +79,65 @@
         "android.permission.READ_EXTERNAL_STORAGE",
         "android.permission.WRITE_EXTERNAL_STORAGE",
         "android.permission.INTERNET"
+      ],
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "categories": [
+            "DEFAULT",
+            "BROWSABLE"
+          ],
+          "data": [
+            {
+              "scheme": "file",
+              "host": "*",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\.stl"
+            },
+            {
+              "scheme": "file",
+              "host": "*",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\.STL"
+            },
+            {
+              "scheme": "content",
+              "host": "*",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\.stl"
+            },
+            {
+              "scheme": "content",
+              "host": "*",
+              "mimeType": "*/*",
+              "pathPattern": ".*\\.STL"
+            },
+            {
+              "scheme": "file",
+              "mimeType": "application/sla"
+            },
+            {
+              "scheme": "content",
+              "mimeType": "application/sla"
+            },
+            {
+              "scheme": "file",
+              "mimeType": "model/stl"
+            },
+            {
+              "scheme": "content",
+              "mimeType": "model/stl"
+            },
+            {
+              "scheme": "file",
+              "mimeType": "model/x-sla"
+            },
+            {
+              "scheme": "content",
+              "mimeType": "model/x-sla"
+            }
+          ]
+        }
       ]
     },
     "web": {
