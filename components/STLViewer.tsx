@@ -27,10 +27,89 @@ export interface STLViewerHandle {
 // ─── Default orbit angles ──────────────────────────────────────────
 // These defaults start the camera looking at the model from a centered,
 // slightly elevated front view so it appears in the middle of the viewport.
-const DEFAULT_THETA = -Math.PI / 2;
-const DEFAULT_PHI = Math.PI / 2.2;
+const DEFAULT_THETA = -Math.PI / 4; // 45 degrees angle for isometric view
+const DEFAULT_PHI = Math.PI / 3;    // Elevated angle for isometric view
 const DEFAULT_FOV = 50;
 const FIT_PADDING = 1.4; // 40 % padding around bounding sphere
+
+export function fitCameraToObject(
+  mesh: THREE.Mesh,
+  camera: THREE.Camera,
+  controls: { target: THREE.Vector3; radius: number; theta?: number; phi?: number },
+  aspect?: number
+) {
+  const geom = mesh.geometry;
+  if (!geom) return;
+
+  // Compute bounding box and bounding sphere if not already computed
+  if (!geom.boundingBox) geom.computeBoundingBox();
+  if (!geom.boundingSphere) geom.computeBoundingSphere();
+
+  const sphere = geom.boundingSphere!;
+  const boundingBox = geom.boundingBox!;
+  const center = new THREE.Vector3();
+  boundingBox.getCenter(center);
+
+  // Set target to center
+  controls.target.copy(center);
+
+  const sphereRadius = sphere.radius || 1;
+  
+  let fov = DEFAULT_FOV;
+  if (camera instanceof THREE.PerspectiveCamera) {
+    fov = camera.fov;
+  }
+  const vFovRad = (fov * Math.PI) / 180;
+
+  // Determine aspect ratio
+  let finalAspect = aspect;
+  if (finalAspect === undefined) {
+    if (camera instanceof THREE.PerspectiveCamera) {
+      finalAspect = camera.aspect;
+    } else if (camera instanceof THREE.OrthographicCamera) {
+      finalAspect = Math.abs(camera.right - camera.left) / Math.abs(camera.top - camera.bottom);
+    } else {
+      finalAspect = 1;
+    }
+  }
+
+  let distance: number;
+  if (finalAspect >= 1) {
+    distance = sphereRadius / Math.sin(vFovRad / 2);
+  } else {
+    const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * finalAspect);
+    distance = sphereRadius / Math.sin(hFovRad / 2);
+  }
+
+  const fitRadius = Math.max(distance * FIT_PADDING, 5);
+  controls.radius = fitRadius;
+
+  camera.near = Math.max(fitRadius / 100, 0.01);
+  camera.far = Math.max(fitRadius * 10, 100);
+
+  if (camera instanceof THREE.PerspectiveCamera) {
+    camera.aspect = finalAspect;
+    camera.updateProjectionMatrix();
+  } else if (camera instanceof THREE.OrthographicCamera) {
+    const visibleHeight = 2 * fitRadius * Math.tan(vFovRad / 2);
+    const visibleWidth = visibleHeight * finalAspect;
+    camera.left = -visibleWidth / 2;
+    camera.right = visibleWidth / 2;
+    camera.top = visibleHeight / 2;
+    camera.bottom = -visibleHeight / 2;
+    camera.updateProjectionMatrix();
+  }
+
+  // Update camera position using the orbit angles if present, otherwise default to isometric angles
+  const theta = controls.theta !== undefined ? controls.theta : DEFAULT_THETA;
+  const phi = controls.phi !== undefined ? controls.phi : DEFAULT_PHI;
+  const x = center.x + fitRadius * Math.sin(phi) * Math.cos(theta);
+  const y = center.y + fitRadius * Math.cos(phi);
+  const z = center.z + fitRadius * Math.sin(phi) * Math.sin(theta);
+  camera.position.set(x, y, z);
+  camera.lookAt(center);
+}
+
 
 export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
   ({ geometry, settings }, ref) => {
@@ -255,73 +334,14 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       buildDebugHelpers();
     }, [geometry, settings.showGrid, getModelMaxDim, buildDebugHelpers]);
 
-    // ═══════════════════════════════════════════════════════════════
-    //  FIT CAMERA TO MODEL (CAD-style "Zoom Extents")
-    // ═══════════════════════════════════════════════════════════════
     const fitCameraToModel = useCallback(() => {
-      if (!modelRef.current || !geometry) return;
-
-      const { width: w, height: h } = dimsRef.current;
-      if (w === 0 || h === 0) {
-        // Layout isn't ready yet — mark pending so onLayout will re-call
-        needsFitRef.current = true;
-        return;
+      if (modelRef.current && cameraRef.current) {
+        const { width: w, height: h } = dimsRef.current;
+        const aspect = w > 0 && h > 0 ? w / h : undefined;
+        fitCameraToObject(modelRef.current, cameraRef.current, orbitState.current, aspect);
+        updateCameraPosition();
       }
-
-      // 1. Make sure bounding data is fresh
-      if (!geometry.boundingBox) geometry.computeBoundingBox();
-      if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-
-      const sphere = geometry.boundingSphere!;
-      const sphereRadius = sphere.radius || 1;
-
-      // 2. Camera target = sphere centre (should be ≈ (0,0,0) after centering)
-      orbitState.current.target.copy(sphere.center);
-
-      // 3. Compute ideal camera distance from FOV + sphere radius
-      const aspect = Math.max(w / Math.max(h, 1), 0.01);
-      const vFovRad = (DEFAULT_FOV * Math.PI) / 180;
-
-      let distance: number;
-      if (aspect >= 1) {
-        // Landscape or square — vertical FOV is the constraining dimension
-        distance = sphereRadius / Math.sin(vFovRad / 2);
-      } else {
-        // Portrait — horizontal FOV is narrower
-        const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
-        distance = sphereRadius / Math.sin(hFovRad / 2);
-      }
-
-      const fitRadius = Math.max(distance * FIT_PADDING, 5);
-      orbitState.current.radius = fitRadius;
-
-      // 4. Set clipping planes
-      const camera = cameraRef.current;
-      if (!camera) return;
-
-      if (camera instanceof THREE.PerspectiveCamera) {
-        camera.fov = DEFAULT_FOV;
-        camera.aspect = aspect;
-        camera.near = Math.max(fitRadius / 100, 0.01);
-        camera.far = Math.max(fitRadius * 10, 100);
-        camera.updateProjectionMatrix();
-      } else if (camera instanceof THREE.OrthographicCamera) {
-        const visibleHeight = 2 * fitRadius * Math.tan(vFovRad / 2);
-        const visibleWidth = visibleHeight * aspect;
-        camera.left = -visibleWidth / 2;
-        camera.right = visibleWidth / 2;
-        camera.top = visibleHeight / 2;
-        camera.bottom = -visibleHeight / 2;
-        camera.near = Math.max(fitRadius / 100, 0.01);
-        camera.far = Math.max(fitRadius * 10, 100);
-        camera.updateProjectionMatrix();
-      }
-
-      // 5. Apply camera position
-      updateCameraPosition();
-
-      needsFitRef.current = false;
-    }, [geometry, updateCameraPosition]);
+    }, [updateCameraPosition]);
 
     // ── Convenience wrappers ───────────────────────────────────────
     const resetCamera = useCallback(() => {
@@ -535,57 +555,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
     }
 
-    function doFitCamera() {
-      const mesh = modelRef.current;
-      const geom = mesh?.geometry;
-      if (!mesh || !geom) return;
 
-      const { width: w, height: h } = dimsRef.current;
-      if (w === 0 || h === 0) return;
-
-      if (!geom.boundingSphere) geom.computeBoundingSphere();
-      const sphere = geom.boundingSphere!;
-      const sphereRadius = sphere.radius || 1;
-
-      orbitState.current.target.copy(sphere.center);
-
-      const aspect = Math.max(w / Math.max(h, 1), 0.01);
-      const vFovRad = (DEFAULT_FOV * Math.PI) / 180;
-
-      let distance: number;
-      if (aspect >= 1) {
-        distance = sphereRadius / Math.sin(vFovRad / 2);
-      } else {
-        const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
-        distance = sphereRadius / Math.sin(hFovRad / 2);
-      }
-
-      orbitState.current.radius = Math.max(distance * FIT_PADDING, 5);
-
-      const camera = cameraRef.current;
-      if (camera) {
-        const fitR = orbitState.current.radius;
-        if (camera instanceof THREE.PerspectiveCamera) {
-          camera.fov = DEFAULT_FOV;
-          camera.aspect = aspect;
-          camera.near = Math.max(fitR / 100, 0.01);
-          camera.far = Math.max(fitR * 10, 100);
-          camera.updateProjectionMatrix();
-        } else if (camera instanceof THREE.OrthographicCamera) {
-          const visH = 2 * fitR * Math.tan(vFovRad / 2);
-          const visW = visH * aspect;
-          camera.left = -visW / 2;
-          camera.right = visW / 2;
-          camera.top = visH / 2;
-          camera.bottom = -visH / 2;
-          camera.near = Math.max(fitR / 100, 0.01);
-          camera.far = Math.max(fitR * 10, 100);
-          camera.updateProjectionMatrix();
-        }
-      }
-
-      doUpdateCamera();
-    }
 
     function getMaxDimDirect(): number {
       const mesh = modelRef.current;
@@ -823,6 +793,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       async (gl: ExpoWebGLRenderingContext) => {
         const renderer = new Renderer({ gl });
         renderer.setPixelRatio(PixelRatio.get());
+        if (dimsRef.current.width > 0 && dimsRef.current.height > 0) {
+          renderer.setSize(dimsRef.current.width, dimsRef.current.height);
+        }
         renderer.shadowMap.enabled = true;
         renderer.shadowMap.type = THREE.PCFShadowMap;
         rendererRef.current = renderer;
@@ -831,8 +804,10 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         scene.background = new THREE.Color(settings.backgroundColor);
         sceneRef.current = scene;
 
-        // Create camera with dynamic aspect ratio based on GL buffer
-        const aspect = gl.drawingBufferWidth / gl.drawingBufferHeight;
+        // Create camera with dynamic aspect ratio based on layout (preferred) or GL buffer
+        const aspect = dimsRef.current.width > 0
+          ? (dimsRef.current.width / dimsRef.current.height)
+          : (gl.drawingBufferWidth / gl.drawingBufferHeight);
         const camera = new THREE.PerspectiveCamera(DEFAULT_FOV, aspect, 0.1, 1000);
         cameraRef.current = camera;
         orbitState.current.theta = DEFAULT_THETA;
