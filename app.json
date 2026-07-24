@@ -83,7 +83,7 @@
       "intentFilters": [
         {
           "action": "VIEW",
-          "category": "BROWSABLE",
+          "category": ["BROWSABLE", "DEFAULT"],
           "data": [
             {
               "scheme": "file",
@@ -177,7 +177,8 @@
         }
       ],
       "expo-font",
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withStlAndroidManifest"
     ],
     "extra": {
       "router": {},

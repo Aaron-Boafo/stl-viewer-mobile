@@ -1,95 +1,120 @@
 import * as Linking from "expo-linking";
 import { File, Paths } from "expo-file-system";
 import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { getGeometry, setGeometry, setStats } from "../storage/modelStore";
+import { getGeometry, setGeometry, setStats, clearStore } from "../storage/modelStore";
 import { saveRecentFile, saveLastModel } from "../storage/asyncStorage";
 import { computeStats } from "./stlUtils";
 import { router } from "expo-router";
-import { Alert } from "react-native";
+
+export type FileAssociationStatus = "idle" | "loading" | "error" | "success";
+
+type StatusCallback = (
+  status: FileAssociationStatus,
+  message?: string
+) => void;
 
 let isProcessing = false;
+let lastProcessedUri = "";
+let onStatusChange: StatusCallback | null = null;
+
+function extractFileName(uri: string): string {
+  try {
+    const decoded = decodeURIComponent(uri);
+    const parts = decoded.split("/");
+    const name = parts[parts.length - 1];
+    if (name && name.includes(".")) return name;
+  } catch {}
+  const rawParts = uri.split("/");
+  const raw = rawParts[rawParts.length - 1];
+  if (raw) return raw.split("?")[0] || "model.stl";
+  return "model.stl";
+}
+
+function ensureStlExtension(name: string): string {
+  return name.toLowerCase().endsWith(".stl") ? name : name + ".stl";
+}
 
 export const FileAssociationService = {
-  /**
-   * Processes a raw incoming URI from the OS (file:// or content://),
-   * copies it to the app cache, parses it, updates global store, and routes to viewer.
-   */
+  setStatusCallback(cb: StatusCallback | null) {
+    onStatusChange = cb;
+  },
+
   processFileUri: async (uri: string): Promise<boolean> => {
-    if (isProcessing) return false;
+    if (!uri || isProcessing) return false;
+    if (uri === lastProcessedUri) return false;
+    lastProcessedUri = uri;
     isProcessing = true;
+    onStatusChange?.("loading", "Opening STL file...");
 
     try {
-      // Clean up potential prefix for paths parsed by expo-linking
-      let cleanUri = uri;
-      if (cleanUri.startsWith("stl-viewer://")) {
-        // Remove custom scheme prefix if present
-        cleanUri = cleanUri.replace(/^stl-viewer:\/\/(file|content)?/, "$1");
+      let fileUri = uri;
+      if (uri.startsWith("stl-viewer://")) {
+        fileUri = uri.slice("stl-viewer://".length);
       }
 
-      // Decode filename from the URI
-      let fileName = "";
+      const fileName = ensureStlExtension(extractFileName(fileUri));
+
+      let arrayBuffer: ArrayBuffer;
+      let fileSize = 0;
+      let localUri = fileUri;
+
       try {
-        const decoded = decodeURIComponent(cleanUri);
-        const parts = decoded.split('/');
-        fileName = parts[parts.length - 1] || "model.stl";
+        const sourceFile = new File(fileUri);
+        if (sourceFile.exists) {
+          fileSize = sourceFile.size;
+        }
+        arrayBuffer = await sourceFile.arrayBuffer();
+
+        try {
+          const destFile = new File(
+            Paths.cache,
+            `imported_${Date.now()}_${fileName}`
+          );
+          sourceFile.copy(destFile);
+          localUri = destFile.uri;
+        } catch {
+          // Copy is optional — original URI may not persist but we still have the data
+        }
       } catch {
-        fileName = cleanUri.split('/').pop() || "model.stl";
+        throw new Error(
+          "Unable to read this file. The app may not have permission to access it."
+        );
       }
 
-      // Normalize extension
-      if (!fileName.toLowerCase().endsWith(".stl")) {
-        fileName = "model.stl";
+      if (!arrayBuffer || arrayBuffer.byteLength === 0) {
+        throw new Error("This file appears to be empty.");
       }
 
-      // Construct source file reference
-      const sourceFile = new File(cleanUri);
-      if (!sourceFile.exists) {
-        throw new Error("Shared file does not exist or is inaccessible.");
-      }
-      const fileSize = sourceFile.size;
-
-      // Copy file to local cache to ensure persistent access (for recents/favorites)
-      const destFile = new File(Paths.cache, `imported_${Date.now()}_${fileName}`);
-      sourceFile.copy(destFile);
-      const localUri = destFile.uri;
-
-      // Read as arrayBuffer
-      const arrayBuffer = await destFile.arrayBuffer();
-
-      // Parse geometry via STLLoader
       const loader = new STLLoader();
       const geom = loader.parse(arrayBuffer);
 
-      // Validate geometry
-      if (!geom.attributes.position || geom.attributes.position.count === 0) {
-        throw new Error("The file contains no 3D geometry vertices.");
+      if (
+        !geom.attributes.position ||
+        geom.attributes.position.count === 0
+      ) {
+        throw new Error("This file contains no 3D geometry.");
       }
 
-      // Compute model metrics/stats
       const stats = computeStats(geom, fileName, fileSize, localUri);
 
-      // Dispose previously active geometry to prevent memory leak
-      const prevGeom = getGeometry();
-      if (prevGeom) {
-        prevGeom.dispose();
-      }
-
-      // Write to singleton store
+      const prev = getGeometry();
+      if (prev) prev.dispose();
+      clearStore();
       setGeometry(geom);
       setStats(stats);
 
-      // Persist to recents and last model
       await saveRecentFile(stats);
       await saveLastModel(stats);
 
-      // Redirect immediately to viewer
-      router.push("/viewer");
+      onStatusChange?.("success");
+      router.replace("/viewer");
       return true;
     } catch (err: any) {
       console.error("FileAssociationService error:", err);
-      Alert.alert(
-        "Error Opening Model",
-        err.message || "Failed to open or parse the STL file. It may be corrupted or in an unsupported format."
+      onStatusChange?.(
+        "error",
+        err.message ||
+          "Failed to open or parse the STL file. It may be corrupted or in an unsupported format."
       );
       return false;
     } finally {
@@ -97,47 +122,30 @@ export const FileAssociationService = {
     }
   },
 
-  /**
-   * Helper to inspect URLs and determine if they should be handled as STL files
-   */
   handleUrl: (url: string) => {
     if (!url) return;
-    const lowerUrl = url.toLowerCase();
-    
-    // Check if the URL represents a file URI
+    const lower = url.toLowerCase();
     if (
       url.startsWith("file://") ||
       url.startsWith("content://") ||
-      lowerUrl.endsWith(".stl") ||
-      lowerUrl.includes(".stl?") ||
-      lowerUrl.includes("mimeType=application/sla") ||
-      lowerUrl.includes("mimeType=model/stl")
+      lower.endsWith(".stl") ||
+      lower.includes(".stl?") ||
+      lower.includes("mimetype=model/stl") ||
+      lower.includes("mimetype=application/sla")
     ) {
       FileAssociationService.processFileUri(url);
     }
   },
 
-  /**
-   * Sets up URL linking listeners for both warm and cold starts.
-   * Returns a cleanup function.
-   */
   init: () => {
-    // 1. Warm start listener (app already running in background)
     const subscription = Linking.addEventListener("url", (event) => {
-      if (event.url) {
-        FileAssociationService.handleUrl(event.url);
-      }
+      if (event.url) FileAssociationService.handleUrl(event.url);
     });
 
-    // 2. Cold start (app launched by clicking a file)
     Linking.getInitialURL().then((url) => {
-      if (url) {
-        FileAssociationService.handleUrl(url);
-      }
+      if (url) FileAssociationService.handleUrl(url);
     });
 
-    return () => {
-      subscription.remove();
-    };
-  }
+    return () => subscription.remove();
+  },
 };
