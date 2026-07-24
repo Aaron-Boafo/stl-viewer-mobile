@@ -83,10 +83,7 @@
       "intentFilters": [
         {
           "action": "VIEW",
-          "categories": [
-            "DEFAULT",
-            "BROWSABLE"
-          ],
+          "category": "BROWSABLE",
           "data": [
             {
               "scheme": "file",
