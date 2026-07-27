@@ -6,6 +6,21 @@ import { saveRecentFile, saveLastModel } from "../storage/asyncStorage";
 import { computeStats } from "./stlUtils";
 import { router } from "expo-router";
 
+async function readFileAsArrayBuffer(
+  fileUri: string,
+  fileName: string
+): Promise<{ buffer: ArrayBuffer; size: number; localUri: string }> {
+  const f = new File(fileUri);
+  const buffer = await f.arrayBuffer();
+  try {
+    const dest = new File(Paths.cache, `imported_${Date.now()}_${fileName}`);
+    new File(fileUri).copy(dest);
+    return { buffer, size: dest.exists ? dest.size : 0, localUri: dest.uri };
+  } catch {
+    return { buffer, size: 0, localUri: fileUri };
+  }
+}
+
 export type FileAssociationStatus = "idle" | "loading" | "error" | "success";
 
 type StatusCallback = (
@@ -54,32 +69,8 @@ export const FileAssociationService = {
 
       const fileName = ensureStlExtension(extractFileName(fileUri));
 
-      let arrayBuffer: ArrayBuffer;
-      let fileSize = 0;
-      let localUri = fileUri;
-
-      try {
-        const sourceFile = new File(fileUri);
-        if (sourceFile.exists) {
-          fileSize = sourceFile.size;
-        }
-        arrayBuffer = await sourceFile.arrayBuffer();
-
-        try {
-          const destFile = new File(
-            Paths.cache,
-            `imported_${Date.now()}_${fileName}`
-          );
-          sourceFile.copy(destFile);
-          localUri = destFile.uri;
-        } catch {
-          // Copy is optional — original URI may not persist but we still have the data
-        }
-      } catch {
-        throw new Error(
-          "Unable to read this file. The app may not have permission to access it."
-        );
-      }
+      const { buffer: arrayBuffer, size: fileSize, localUri } =
+        await readFileAsArrayBuffer(fileUri, fileName);
 
       if (!arrayBuffer || arrayBuffer.byteLength === 0) {
         throw new Error("This file appears to be empty.");

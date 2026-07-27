@@ -87,25 +87,21 @@
           "data": [
             {
               "scheme": "file",
-              "host": "*",
               "mimeType": "*/*",
               "pathPattern": ".*\\.stl"
             },
             {
               "scheme": "file",
-              "host": "*",
               "mimeType": "*/*",
               "pathPattern": ".*\\.STL"
             },
             {
               "scheme": "content",
-              "host": "*",
               "mimeType": "*/*",
               "pathPattern": ".*\\.stl"
             },
             {
               "scheme": "content",
-              "host": "*",
               "mimeType": "*/*",
               "pathPattern": ".*\\.STL"
             },
