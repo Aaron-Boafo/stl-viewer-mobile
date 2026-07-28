@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { create } from "zustand";
 import { persist, createJSONStorage } from "zustand/middleware";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -38,3 +39,13 @@ export const useSettingsStore = create<SettingsState>()(
     }
   )
 );
+
+export function useIsHydrated(): boolean {
+  const [hydrated, setHydrated] = useState(() => useSettingsStore.persist.hasHydrated());
+  useEffect(() => {
+    const unsub = useSettingsStore.persist.onFinishHydration(() => setHydrated(true));
+    if (useSettingsStore.persist.hasHydrated()) setHydrated(true);
+    return unsub;
+  }, []);
+  return hydrated;
+}

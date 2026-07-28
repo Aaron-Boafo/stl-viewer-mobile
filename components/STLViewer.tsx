@@ -131,6 +131,12 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     const sphereHelperRef = useRef<THREE.Mesh | null>(null);
     const originHelperRef = useRef<THREE.Mesh | null>(null);
 
+    // ── Props mirrored in refs (stable, no stale closures) ────────
+    const geometryRef = useRef<THREE.BufferGeometry | null>(geometry);
+    const settingsRef = useRef<ViewerSettings>(settings);
+    useEffect(() => { settingsRef.current = settings; }); // eslint-disable-line react-hooks/exhaustive-deps
+    useEffect(() => { geometryRef.current = geometry; }); // eslint-disable-line react-hooks/exhaustive-deps
+
     // ── Layout dimensions ──────────────────────────────────────────
     const [width, setWidth] = useState(0);
     const [height, setHeight] = useState(0);
@@ -206,7 +212,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
 
       // Debug HUD
-      if (settings.showDebug) {
+      if (settingsRef.current.showDebug) {
         setDebugInfo({
           cameraPos: {
             x: parseFloat(camera.position.x.toFixed(1)),
@@ -226,25 +232,27 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
           } : { fov: 0, aspect: 0, near: 0, far: 0 }
         });
       }
-    }, [settings.showDebug]);
+    }, []);
 
     // ═══════════════════════════════════════════════════════════════
     //  MODEL METRICS
     // ═══════════════════════════════════════════════════════════════
     const getModelMaxDim = useCallback(() => {
-      if (!geometry) return 50;
-      if (!geometry.boundingBox) geometry.computeBoundingBox();
+      const g = geometryRef.current;
+      if (!g) return 50;
+      if (!g.boundingBox) g.computeBoundingBox();
       const size = new THREE.Vector3();
-      geometry.boundingBox!.getSize(size);
+      g.boundingBox!.getSize(size);
       return Math.max(size.x, size.y, size.z) || 50;
-    }, [geometry]);
+    }, []);
 
     const getModelSizeText = useCallback(() => {
-      if (!geometry || !geometry.boundingBox) return "";
+      const g = geometryRef.current;
+      if (!g || !g.boundingBox) return "";
       const size = new THREE.Vector3();
-      geometry.boundingBox.getSize(size);
+      g.boundingBox.getSize(size);
       return `${size.x.toFixed(1)} x ${size.y.toFixed(1)} x ${size.z.toFixed(1)}`;
-    }, [geometry]);
+    }, []);
 
     // ═══════════════════════════════════════════════════════════════
     //  DEBUG HELPERS
@@ -268,11 +276,11 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         originHelperRef.current = null;
       }
 
-      if (settings.showDebug && modelRef.current && geometry) {
-        // "Placeholder Strategy" (from article) - A purple wireframe box independent of the complex geometry
-        // to verify that the camera is correctly pointed at the right location and clipping planes are okay.
-        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-        const bSphere = geometry.boundingSphere!;
+      const g = geometryRef.current;
+      const s = settingsRef.current;
+      if (s.showDebug && modelRef.current && g) {
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        const bSphere = g.boundingSphere!;
         
         const phSize = bSphere.radius * 1.5;
         const placeholderGeom = new THREE.BoxGeometry(phSize, phSize, phSize);
@@ -281,19 +289,17 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         scene.add(placeholder);
         boxHelperRef.current = placeholder as any;
 
-        // Bounding sphere (muted wireframe)
-        if (!geometry.boundingSphere) geometry.computeBoundingSphere();
-        const bs2 = geometry.boundingSphere!;
+        if (!g.boundingSphere) g.computeBoundingSphere();
+        const bs2 = g.boundingSphere!;
         const sGeom = new THREE.SphereGeometry(bs2.radius || 1, 16, 16);
         const sMat = new THREE.MeshBasicMaterial({
           color: 0x71717a, wireframe: true, transparent: true, opacity: 0.15,
         });
         const sMesh = new THREE.Mesh(sGeom, sMat);
-        sMesh.position.copy(bs2.center); // should be (0,0,0)
+        sMesh.position.copy(bs2.center);
         scene.add(sMesh);
         sphereHelperRef.current = sMesh;
 
-        // World origin marker (red sphere)
         const oGeom = new THREE.SphereGeometry(Math.max(getModelMaxDim() * 0.015, 0.2), 8, 8);
         const oMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
         const oMesh = new THREE.Mesh(oGeom, oMat);
@@ -301,40 +307,36 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         scene.add(oMesh);
         originHelperRef.current = oMesh;
       }
-    }, [settings.showDebug, geometry, getModelMaxDim]);
+    }, []);
 
     // ═══════════════════════════════════════════════════════════════
     //  CENTER MODEL (translate geometry vertices to origin)
     // ═══════════════════════════════════════════════════════════════
     const centerModel = useCallback(() => {
-      if (!geometry) return;
+      const g = geometryRef.current;
+      if (!g) return;
 
-      // Compute fresh bounding box → get its centre → shift vertices
-      geometry.computeBoundingBox();
+      g.computeBoundingBox();
       const center = new THREE.Vector3();
-      geometry.boundingBox!.getCenter(center);
+      g.boundingBox!.getCenter(center);
 
-      // Only translate if the centre is significantly off-origin
       if (center.lengthSq() > 0.0001) {
-        geometry.translate(-center.x, -center.y, -center.z);
+        g.translate(-center.x, -center.y, -center.z);
       }
 
-      // Recompute bounds after translation
-      geometry.computeBoundingBox();
-      geometry.computeBoundingSphere();
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
 
-      // Reset mesh world-space position to origin
       if (modelRef.current) modelRef.current.position.set(0, 0, 0);
       if (edgesRef.current) edgesRef.current.position.set(0, 0, 0);
 
-      // Snap grid to bottom of model
-      if (gridRef.current && settings.showGrid && geometry.boundingBox) {
+      if (gridRef.current && settingsRef.current.showGrid && g.boundingBox) {
         const maxDim = getModelMaxDim();
-        gridRef.current.position.y = geometry.boundingBox.min.y - maxDim * 0.01;
+        gridRef.current.position.y = g.boundingBox.min.y - maxDim * 0.01;
       }
 
       buildDebugHelpers();
-    }, [geometry, settings.showGrid, getModelMaxDim, buildDebugHelpers]);
+    }, [buildDebugHelpers]);
 
     const fitCameraToModel = useCallback(() => {
       if (modelRef.current && cameraRef.current) {
@@ -642,14 +644,6 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       };
     }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-    // Geometry lifecycle cleanup
-    useEffect(() => {
-      return () => {
-        disposeMesh();
-        if (geometry) geometry.dispose();
-      };
-    }, [geometry]);
-
     // ═══════════════════════════════════════════════════════════════
     //  BUILD MODEL
     // ═══════════════════════════════════════════════════════════════
@@ -658,34 +652,34 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       if (!scene) return;
 
       disposeMesh();
-      if (!geometry) return;
+      const g = geometryRef.current;
+      if (!g) return;
+      const s = settingsRef.current;
 
       // ─── Step 1–3: Center the geometry at the world origin ───────
-      geometry.computeBoundingBox();
+      g.computeBoundingBox();
       const center = new THREE.Vector3();
-      geometry.boundingBox!.getCenter(center);
+      g.boundingBox!.getCenter(center);
 
       if (center.lengthSq() > 0.0001) {
-        geometry.translate(-center.x, -center.y, -center.z);
+        g.translate(-center.x, -center.y, -center.z);
       }
 
       // ─── Step 4: Recompute bounds after centering ────────────────
-      geometry.computeBoundingBox();
-      geometry.computeBoundingSphere();
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
 
       // ─── Create mesh and apply transforms ──────────────────────────
-      // "Isolate and Simplify" (from article) - Override material when debugging
-      // MeshNormalMaterial ignores lights, allowing us to rule out lighting issues.
-      const material = settings.showDebug
-        ? new THREE.MeshNormalMaterial({ wireframe: settings.wireframe, side: THREE.DoubleSide, flatShading: true })
+      const material = s.showDebug
+        ? new THREE.MeshNormalMaterial({ wireframe: s.wireframe, side: THREE.DoubleSide, flatShading: true })
         : new THREE.MeshPhongMaterial({
-            color: new THREE.Color(settings.modelColor),
-            wireframe: settings.wireframe,
+            color: new THREE.Color(s.modelColor),
+            wireframe: s.wireframe,
             side: THREE.DoubleSide,
             flatShading: true,
           });
 
-      const mesh = new THREE.Mesh(geometry, material);
+      const mesh = new THREE.Mesh(g, material);
       const { pos, rot } = modelTransformRef.current;
       mesh.position.set(pos.x, pos.y, pos.z);
       mesh.rotation.set(THREE.MathUtils.degToRad(rot.x), THREE.MathUtils.degToRad(rot.y), THREE.MathUtils.degToRad(rot.z));
@@ -693,10 +687,10 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       modelRef.current = mesh;
 
       // ─── Optional edge lines ─────────────────────────────────────
-      if (settings.showEdges && !settings.wireframe) {
-        const edgesGeom = new THREE.EdgesGeometry(geometry, 15);
+      if (s.showEdges && !s.wireframe) {
+        const edgesGeom = new THREE.EdgesGeometry(g, 15);
         const edgesMat = new THREE.LineBasicMaterial({
-          color: new THREE.Color(settings.modelColor).multiplyScalar(0.5),
+          color: new THREE.Color(s.modelColor).multiplyScalar(0.5),
         });
         const edges = new THREE.LineSegments(edgesGeom, edgesMat);
         edges.position.set(pos.x, pos.y, pos.z);
@@ -720,8 +714,6 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       orbitState.current.phi = DEFAULT_PHI;
       orbitState.current.target.set(0, 0, 0);
 
-      // Apply a centered initial camera pose immediately so the model
-      // appears in the middle of the viewport even before layout-based fitting.
       needsFitRef.current = true;
       const { width: w, height: h } = dimsRef.current;
       if (w > 0 && h > 0) {
@@ -732,7 +724,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
 
       buildDebugHelpers();
-    }, [geometry, settings.modelColor, settings.wireframe, settings.showEdges, fitCameraToModel, getModelMaxDim, buildDebugHelpers]);
+    }, []);
 
     // ═══════════════════════════════════════════════════════════════
     //  BUILD GRID
@@ -748,7 +740,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         gridRef.current = null;
       }
 
-      if (settings.showGrid) {
+      if (settingsRef.current.showGrid) {
         const maxDim = getModelMaxDim();
         const gridSize = Math.max(maxDim * 3, 10);
         const divisions = 20;
@@ -756,15 +748,15 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         (grid.material as THREE.Material).transparent = true;
         (grid.material as THREE.Material).opacity = 0.5;
 
-        // Snap grid to bottom of bounding box
-        if (geometry?.boundingBox) {
-          grid.position.y = geometry.boundingBox.min.y - maxDim * 0.01;
+        const g = geometryRef.current;
+        if (g?.boundingBox) {
+          grid.position.y = g.boundingBox.min.y - maxDim * 0.01;
         }
 
         scene.add(grid);
         gridRef.current = grid;
       }
-    }, [settings.showGrid, geometry, getModelMaxDim]);
+    }, []);
 
     // ═══════════════════════════════════════════════════════════════
     //  BUILD AXES
@@ -780,13 +772,13 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         axesRef.current = null;
       }
 
-      if (settings.showAxes) {
+      if (settingsRef.current.showAxes) {
         const maxDim = getModelMaxDim();
         const axes = new THREE.AxesHelper(Math.max(maxDim, 10));
         scene.add(axes);
         axesRef.current = axes;
       }
-    }, [settings.showAxes, getModelMaxDim]);
+    }, []);
 
     // ═══════════════════════════════════════════════════════════════
     //  GL CONTEXT CREATION
@@ -848,20 +840,65 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         };
         animate();
       },
-      [settings.backgroundColor, settings.intensity, buildGrid, buildAxes, buildModel]
+      [buildGrid, buildAxes, buildModel]
     );
 
     // ═══════════════════════════════════════════════════════════════
     //  REACTIVE EFFECTS
     // ═══════════════════════════════════════════════════════════════
 
-    // Rebuild model when geometry or visual settings change
-    useEffect(() => { buildModel(); }, [geometry, settings.wireframe, settings.showEdges, settings.modelColor, buildModel]);
+    // Geometry change → full rebuild (buildModel disposes + recreates everything)
+    useEffect(() => {
+      geometryRef.current = geometry;
+      buildModel();
+      return () => {
+        disposeMesh();
+        if (geometry) geometry.dispose();
+      };
+    }, [geometry]);
 
-    // Rebuild grid/axes when toggled
-    useEffect(() => { buildGrid(); }, [settings.showGrid, buildGrid]);
-    useEffect(() => { buildAxes(); }, [settings.showAxes, buildAxes]);
-    useEffect(() => { buildDebugHelpers(); }, [settings.showDebug, buildDebugHelpers]);
+    // Visual property changes → in-place mesh/edge updates (no full rebuild)
+    useEffect(() => {
+      if (!modelRef.current) return;
+      const mat = modelRef.current.material as THREE.MeshPhongMaterial;
+      mat.wireframe = settings.wireframe;
+      mat.color.set(settings.modelColor);
+
+      const scene = sceneRef.current;
+      if (!scene) return;
+      const g = geometryRef.current;
+      if (!g) return;
+
+      if (edgesRef.current) {
+        scene.remove(edgesRef.current);
+        edgesRef.current.geometry.dispose();
+        (edgesRef.current.material as THREE.Material).dispose();
+        edgesRef.current = null;
+      }
+
+      if (!settings.wireframe && settings.showEdges) {
+        const edgesGeom = new THREE.EdgesGeometry(g, 15);
+        const edgesMat = new THREE.LineBasicMaterial({
+          color: new THREE.Color(settings.modelColor).multiplyScalar(0.5),
+        });
+        const edges = new THREE.LineSegments(edgesGeom, edgesMat);
+        if (modelRef.current) {
+          edges.position.copy(modelRef.current.position);
+          edges.rotation.copy(modelRef.current.rotation);
+        }
+        scene.add(edges);
+        edgesRef.current = edges;
+      }
+    }, [settings.wireframe, settings.showEdges, settings.modelColor]);
+
+    // Grid toggle
+    useEffect(() => { buildGrid(); }, [settings.showGrid]);
+
+    // Axes toggle
+    useEffect(() => { buildAxes(); }, [settings.showAxes]);
+
+    // Debug helpers toggle
+    useEffect(() => { buildDebugHelpers(); }, [settings.showDebug]);
 
     // Background colour
     useEffect(() => {
@@ -921,18 +958,15 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
       }
 
       if (w > 0 && h > 0) {
-        // Always re-fit when a model is loaded so that any layout change
-        // (initial mount, orientation change, etc.) keeps the model centered.
-        if (modelRef.current && geometry) {
+        if (modelRef.current && geometryRef.current) {
           fitCameraToModel();
           needsFitRef.current = false;
         } else if (cameraRef.current instanceof THREE.PerspectiveCamera) {
-          // No model yet — just keep the aspect ratio correct.
           cameraRef.current.aspect = w / Math.max(h, 1);
           cameraRef.current.updateProjectionMatrix();
         }
       }
-    }, [fitCameraToModel, geometry]);
+    }, [fitCameraToModel]);
 
     // ═══════════════════════════════════════════════════════════════
     //  RENDER

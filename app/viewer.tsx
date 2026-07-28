@@ -13,14 +13,13 @@ import { ModelStatsPanel } from "../components/ModelStatsPanel";
 import { IconButton } from "../components/IconButton";
 import { TransformPanel, TransformState } from "../components/TransformPanel";
 import { getGeometry, getStats } from "../storage/modelStore";
-import { useSettingsStore } from "../storage/settingsStore";
-
-
+import { useSettingsStore, useIsHydrated } from "../storage/settingsStore";
 
 export default function ViewerScreen() {
   const geometry = getGeometry();
   const stats = getStats();
   const viewerRef = useRef<STLViewerHandle>(null);
+  const isHydrated = useIsHydrated();
 
   const { settings, updateSetting } = useSettingsStore();
   const [showStats, setShowStats] = useState(false);
@@ -79,6 +78,18 @@ export default function ViewerScreen() {
   const handleGoBack = useCallback(() => {
     router.back();
   }, []);
+
+  if (!isHydrated) {
+    return (
+      <View style={styles.container}>
+        <Stack.Screen options={{ headerShown: false }} />
+        <View style={styles.emptyContainer}>
+          <Ionicons name="settings-outline" size={64} color="#3f3f46" />
+          <Text style={styles.emptyTitle}>Loading Settings...</Text>
+        </View>
+      </View>
+    );
+  }
 
   if (!geometry || !stats) {
     return (
