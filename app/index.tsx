@@ -352,24 +352,27 @@ export default function HomeScreen() {
               <View
                 key={i}
                 style={styles.fileItem}
-                onTouchEnd={() => handleRecentFile(file)}
               >
-                <View style={styles.fileIconContainer}>
-                  <Ionicons name="cube-outline" size={20} color="#71717a" />
-                </View>
-                <View style={styles.fileInfo}>
-                  <Text style={styles.fileName} numberOfLines={1}>
-                    {file.name}
-                  </Text>
-                  <Text style={styles.fileMeta}>
-                    {formatBytes(file.size)} &middot;{" "}
-                    {file.triangles.toLocaleString()} triangles
-                  </Text>
+                <View
+                  style={{ flex: 1, flexDirection: "row", gap: 12 }}
+                  onTouchEnd={() => handleRecentFile(file)}
+                >
+                  <View style={styles.fileIconContainer}>
+                    <Ionicons name="cube-outline" size={20} color="#71717a" />
+                  </View>
+                  <View style={styles.fileInfo}>
+                    <Text style={styles.fileName} numberOfLines={1}>
+                      {file.name}
+                    </Text>
+                    <Text style={styles.fileMeta}>
+                      {formatBytes(file.size)} &middot;{" "}
+                      {file.triangles.toLocaleString()} triangles
+                    </Text>
+                  </View>
                 </View>
                 <View
                   onTouchEnd={() => handleRemoveRecentFile(i)}
-                  onStartShouldSetResponderCapture={() => true}
-                  style={{ padding: 4 }}
+                  style={{ padding: 4, justifyContent: "center" }}
                 >
                   <Ionicons name="close-circle" size={18} color="#52525b" />
                 </View>
