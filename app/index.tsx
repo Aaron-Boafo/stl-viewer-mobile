@@ -19,6 +19,7 @@ import {
   getRecentFiles,
   clearRecentFiles,
   getFavorites,
+  removeRecentFile,
 } from "../storage/asyncStorage";
 import { STLViewer, STLViewerHandle } from "../components/STLViewer";
 import * as THREE from "three";
@@ -260,6 +261,14 @@ export default function HomeScreen() {
     []
   );
 
+  const handleRemoveRecentFile = useCallback(
+    async (index: number) => {
+      await removeRecentFile(index);
+      setRecentFiles((prev) => prev.filter((_, i) => i !== index));
+    },
+    []
+  );
+
   const handleScrollToHelp = useCallback(() => {
     scrollRef.current?.scrollToEnd({ animated: true });
   }, []);
@@ -356,6 +365,13 @@ export default function HomeScreen() {
                     {formatBytes(file.size)} &middot;{" "}
                     {file.triangles.toLocaleString()} triangles
                   </Text>
+                </View>
+                <View
+                  onTouchEnd={() => handleRemoveRecentFile(i)}
+                  onStartShouldSetResponderCapture={() => true}
+                  style={{ padding: 4 }}
+                >
+                  <Ionicons name="close-circle" size={18} color="#52525b" />
                 </View>
               </View>
             ))

@@ -140,7 +140,7 @@ export default function ViewerPage() {
           <Text style={overlayStyles.errorText}>{error}</Text>
           <Pressable
             style={overlayStyles.dismissButton}
-            onPress={() => { clearModel(); router.back(); }}
+            onPress={() => { clearModel(); router.replace("/"); }}
           >
             <Text style={overlayStyles.dismissText}>Go Back</Text>
           </Pressable>
@@ -157,7 +157,7 @@ export default function ViewerPage() {
           </Text>
           <Pressable
             style={overlayStyles.dismissButton}
-            onPress={() => router.back()}
+            onPress={() => router.replace("/")}
           >
             <Text style={overlayStyles.dismissText}>Go Back</Text>
           </Pressable>

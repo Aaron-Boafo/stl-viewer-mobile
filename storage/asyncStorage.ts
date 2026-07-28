@@ -30,6 +30,14 @@ export const clearRecentFiles = async (): Promise<void> => {
   await AsyncStorage.removeItem(KEYS.RECENT_FILES);
 };
 
+export const removeRecentFile = async (index: number): Promise<void> => {
+  try {
+    const recent = await getRecentFiles();
+    const updated = recent.filter((_, i) => i !== index);
+    await AsyncStorage.setItem(KEYS.RECENT_FILES, JSON.stringify(updated));
+  } catch {}
+};
+
 export const getFavorites = async (): Promise<ModelStats[]> => {
   try {
     const data = await AsyncStorage.getItem(KEYS.FAVORITES);
