@@ -3,7 +3,6 @@ import {
   View,
   Text,
   ScrollView,
-  ActivityIndicator,
   Animated,
   Easing,
   Image,
@@ -12,7 +11,7 @@ import styles from "../styles/indexStyles";
 import { router, Stack, useFocusEffect } from "expo-router";
 import * as DocumentPicker from "expo-document-picker";
 import { Ionicons } from "@expo/vector-icons";
-import { useSTL } from "../hooks/useSTL";
+import { setPending } from "../storage/pendingStore";
 import { FloatingActionButton } from "../components/FloatingActionButton";
 import { ModelStats, ViewerSettings } from "../types";
 import { formatBytes } from "../utils/stlUtils";
@@ -191,7 +190,6 @@ const GestureAnimation: React.FC<{ type: "rotate" | "zoom" | "pan" }> = ({ type 
 };
 
 export default function HomeScreen() {
-  const { loadSTL, loading, error, clearModel } = useSTL();
   const [recentFiles, setRecentFiles] = useState<ModelStats[]>([]);
   const [favorites, setFavorites] = useState<ModelStats[]>([]);
 
@@ -244,20 +242,22 @@ export default function HomeScreen() {
 
       if (!result.canceled && result.assets?.[0]) {
         const asset = result.assets[0];
-        await loadSTL(asset.uri, asset.name, asset.size ?? 0);
-        router.push("/viewer");
+        const id = Math.random().toString(36).substring(2, 18);
+        setPending(id, { uri: asset.uri, name: asset.name, size: asset.size ?? 0 });
+        router.push(`/view/${id}`);
       }
     } catch (err) {
       console.error("File picker error:", err);
     }
-  }, [loadSTL]);
+  }, []);
 
   const handleRecentFile = useCallback(
     async (file: ModelStats) => {
-      await loadSTL(file.uri, file.name, file.size);
-      router.push("/viewer");
+      const id = Math.random().toString(36).substring(2, 18);
+      setPending(id, { uri: file.uri, name: file.name, size: file.size });
+      router.push(`/view/${id}`);
     },
-    [loadSTL]
+    []
   );
 
   const handleScrollToHelp = useCallback(() => {
@@ -443,35 +443,6 @@ export default function HomeScreen() {
           </View>
         </View>
       </ScrollView>
-
-      {/* Loading Overlay */}
-      {loading && (
-        <View style={styles.loadingOverlay}>
-          <ActivityIndicator size="large" color="#22c55e" />
-          <Text style={styles.loadingText}>Parsing STL Data...</Text>
-          <Text style={styles.loadingSubtext}>
-            Optimizing mesh for performance
-          </Text>
-        </View>
-      )}
-
-      {/* Error Toast */}
-      {error && (
-        <View style={styles.errorToast}>
-          <View style={styles.errorContent}>
-            <View style={styles.errorIconContainer}>
-              <Ionicons name="trash-outline" size={20} color="#fca5a5" />
-            </View>
-            <View style={styles.errorTextContainer}>
-              <Text style={styles.errorTitle}>Error Loading File</Text>
-              <Text style={styles.errorMessage}>{error}</Text>
-            </View>
-            <View onTouchEnd={clearModel}>
-              <Text style={styles.dismissText}>Dismiss</Text>
-            </View>
-          </View>
-        </View>
-      )}
 
       <FloatingActionButton onPress={handlePickFile} />
     </View>

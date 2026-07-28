@@ -1,36 +1,15 @@
 import * as Linking from "expo-linking";
-import { File, Paths } from "expo-file-system";
-import { STLLoader } from "three/examples/jsm/loaders/STLLoader.js";
-import { getGeometry, setGeometry, setStats, clearStore } from "../storage/modelStore";
-import { saveRecentFile, saveLastModel } from "../storage/asyncStorage";
-import { computeStats } from "./stlUtils";
 import { router } from "expo-router";
+import { setPending } from "../storage/pendingStore";
 
-async function readFileAsArrayBuffer(
-  fileUri: string,
-  fileName: string
-): Promise<{ buffer: ArrayBuffer; size: number; localUri: string }> {
-  const f = new File(fileUri);
-  const buffer = await f.arrayBuffer();
-  try {
-    const dest = new File(Paths.cache, `imported_${Date.now()}_${fileName}`);
-    new File(fileUri).copy(dest);
-    return { buffer, size: dest.exists ? dest.size : 0, localUri: dest.uri };
-  } catch {
-    return { buffer, size: 0, localUri: fileUri };
+function generateId(): string {
+  const chars = "abcdefghijklmnopqrstuvwxyz0123456789";
+  let result = "";
+  for (let i = 0; i < 16; i++) {
+    result += chars.charAt(Math.floor(Math.random() * chars.length));
   }
+  return result;
 }
-
-export type FileAssociationStatus = "idle" | "loading" | "error" | "success";
-
-type StatusCallback = (
-  status: FileAssociationStatus,
-  message?: string
-) => void;
-
-let isProcessing = false;
-let lastProcessedUri = "";
-let onStatusChange: StatusCallback | null = null;
 
 function extractFileName(uri: string): string {
   try {
@@ -49,17 +28,15 @@ function ensureStlExtension(name: string): string {
   return name.toLowerCase().endsWith(".stl") ? name : name + ".stl";
 }
 
-export const FileAssociationService = {
-  setStatusCallback(cb: StatusCallback | null) {
-    onStatusChange = cb;
-  },
+let isProcessing = false;
+let lastProcessedUri = "";
 
+export const FileAssociationService = {
   processFileUri: async (uri: string): Promise<boolean> => {
     if (!uri || isProcessing) return false;
     if (uri === lastProcessedUri) return false;
     lastProcessedUri = uri;
     isProcessing = true;
-    onStatusChange?.("loading", "Opening STL file...");
 
     try {
       let fileUri = uri;
@@ -68,45 +45,11 @@ export const FileAssociationService = {
       }
 
       const fileName = ensureStlExtension(extractFileName(fileUri));
-
-      const { buffer: arrayBuffer, size: fileSize, localUri } =
-        await readFileAsArrayBuffer(fileUri, fileName);
-
-      if (!arrayBuffer || arrayBuffer.byteLength === 0) {
-        throw new Error("This file appears to be empty.");
-      }
-
-      const loader = new STLLoader();
-      const geom = loader.parse(arrayBuffer);
-
-      if (
-        !geom.attributes.position ||
-        geom.attributes.position.count === 0
-      ) {
-        throw new Error("This file contains no 3D geometry.");
-      }
-
-      const stats = computeStats(geom, fileName, fileSize, localUri);
-
-      const prev = getGeometry();
-      if (prev) prev.dispose();
-      clearStore();
-      setGeometry(geom);
-      setStats(stats);
-
-      await saveRecentFile(stats);
-      await saveLastModel(stats);
-
-      onStatusChange?.("success");
-      router.replace("/viewer");
+      const id = generateId();
+      setPending(id, { uri: fileUri, name: fileName, size: 0 });
+      router.replace(`/view/${id}`);
       return true;
-    } catch (err: any) {
-      console.error("FileAssociationService error:", err);
-      onStatusChange?.(
-        "error",
-        err.message ||
-          "Failed to open or parse the STL file. It may be corrupted or in an unsupported format."
-      );
+    } catch {
       return false;
     } finally {
       isProcessing = false;
@@ -131,10 +74,6 @@ export const FileAssociationService = {
   init: () => {
     const subscription = Linking.addEventListener("url", (event) => {
       if (event.url) FileAssociationService.handleUrl(event.url);
-    });
-
-    Linking.getInitialURL().then((url) => {
-      if (url) FileAssociationService.handleUrl(url);
     });
 
     return () => subscription.remove();
