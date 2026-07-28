@@ -6,9 +6,9 @@ import { ViewerSettings } from "../types";
 
 export const DEFAULT_SETTINGS: ViewerSettings = {
   wireframe: false,
-  showEdges: true,
-  showGrid: true,
-  showAxes: true,
+  showEdges: false,
+  showGrid: false,
+  showAxes: false,
   orthographic: false,
   backgroundColor: "#0a0a0a",
   modelColor: "#86efac",

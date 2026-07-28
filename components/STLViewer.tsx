@@ -125,6 +125,9 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     const axesRef = useRef<THREE.AxesHelper | null>(null);
     const glViewRef = useRef<GLView>(null);
     const rafRef = useRef<number>(0);
+    const ambientRef = useRef<THREE.AmbientLight | null>(null);
+    const spotRef = useRef<THREE.SpotLight | null>(null);
+    const fillRef = useRef<THREE.DirectionalLight | null>(null);
 
     // ── Debug helpers ──────────────────────────────────────────────
     const boxHelperRef = useRef<THREE.BoxHelper | null>(null);
@@ -795,7 +798,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         rendererRef.current = renderer;
 
         const scene = new THREE.Scene();
-        scene.background = new THREE.Color(settings.backgroundColor);
+        scene.background = new THREE.Color(settingsRef.current.backgroundColor);
         sceneRef.current = scene;
 
         // Create camera with dynamic aspect ratio based on layout (preferred) or GL buffer
@@ -811,19 +814,22 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
         updateCameraPosition();
 
         // Lights
-        const ambientLight = new THREE.AmbientLight(0xffffff, settings.intensity / 2);
+        const ambientLight = new THREE.AmbientLight(0xffffff, settingsRef.current.intensity / 2);
         scene.add(ambientLight);
+        ambientRef.current = ambientLight;
 
-        const spotLight = new THREE.SpotLight(0xffffff, settings.intensity);
+        const spotLight = new THREE.SpotLight(0xffffff, settingsRef.current.intensity);
         spotLight.position.set(50, 100, 50);
         spotLight.angle = 0.3;
         spotLight.penumbra = 0.5;
         spotLight.castShadow = true;
         scene.add(spotLight);
+        spotRef.current = spotLight;
 
-        const fillLight = new THREE.DirectionalLight(0xffffff, settings.intensity / 3);
+        const fillLight = new THREE.DirectionalLight(0xffffff, settingsRef.current.intensity / 3);
         fillLight.position.set(-50, 30, -50);
         scene.add(fillLight);
+        fillRef.current = fillLight;
 
         buildGrid();
         buildAxes();
@@ -859,6 +865,7 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
     // Visual property changes → in-place mesh/edge updates (no full rebuild)
     useEffect(() => {
+      console.log("STLViewer: settings effect wireframe=", settings.wireframe, "showEdges=", settings.showEdges);
       if (!modelRef.current) return;
       const mat = modelRef.current.material as THREE.MeshPhongMaterial;
       mat.wireframe = settings.wireframe;
@@ -892,16 +899,17 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
     }, [settings.wireframe, settings.showEdges, settings.modelColor]);
 
     // Grid toggle
-    useEffect(() => { buildGrid(); }, [settings.showGrid]);
+    useEffect(() => { console.log("STLViewer: grid effect", settings.showGrid); buildGrid(); }, [settings.showGrid]);
 
     // Axes toggle
-    useEffect(() => { buildAxes(); }, [settings.showAxes]);
+    useEffect(() => { console.log("STLViewer: axes effect", settings.showAxes); buildAxes(); }, [settings.showAxes]);
 
     // Debug helpers toggle
-    useEffect(() => { buildDebugHelpers(); }, [settings.showDebug]);
+    useEffect(() => { console.log("STLViewer: debug effect", settings.showDebug); buildDebugHelpers(); }, [settings.showDebug]);
 
     // Background colour
     useEffect(() => {
+      console.log("STLViewer: background effect", settings.backgroundColor);
       if (sceneRef.current) {
         sceneRef.current.background = new THREE.Color(settings.backgroundColor);
       }
@@ -909,18 +917,14 @@ export const STLViewer = forwardRef<STLViewerHandle, STLViewerProps>(
 
     // Light intensity
     useEffect(() => {
-      const scene = sceneRef.current;
-      if (!scene) return;
-      const lights: THREE.Light[] = [];
-      scene.traverse((child) => { if ((child as THREE.Light).isLight) lights.push(child as THREE.Light); });
-      if (lights.length >= 2) {
-        (lights[0] as THREE.AmbientLight).intensity = settings.intensity / 2;
-        if (lights[1] instanceof THREE.SpotLight) lights[1].intensity = settings.intensity;
-      }
+      console.log("STLViewer: intensity effect", settings.intensity);
+      if (ambientRef.current) ambientRef.current.intensity = settings.intensity / 2;
+      if (spotRef.current) spotRef.current.intensity = settings.intensity;
     }, [settings.intensity]);
 
     // Camera type switch (perspective ↔ orthographic)
     useEffect(() => {
+      console.log("STLViewer: orthographic effect", settings.orthographic);
       if (!cameraRef.current) return;
       const isOrtho = settings.orthographic;
       const current = cameraRef.current;
