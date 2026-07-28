@@ -47,5 +47,11 @@
     "ios": "expo run:ios",
     "web": "expo start --web"
   },
-  "private": true
+  "private": true,
+  "overrides": {
+    "three": "$three",
+    "expo-file-system": "$expo-file-system",
+    "react": "$react",
+    "react-native": "$react-native"
+  }
 }
