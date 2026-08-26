@@ -4,7 +4,7 @@
 
 React Native / Expo app for viewing, inspecting, and sharing 3D STL models on mobile. Uses Three.js + expo-gl for GPU-accelerated WebGL rendering with a dark-themed minimal UI.
 
-**Stack:** Expo SDK 56, React Native 0.85, React 19, TypeScript 6, Three.js 0.185, Expo Router (file-based routing).
+**Stack:** Expo SDK 54, React Native 0.81.5, React 19.1, TypeScript 5.9, Three.js 0.185, Expo Router (file-based routing).
 
 ---
 
@@ -14,25 +14,53 @@ React Native / Expo app for viewing, inspecting, and sharing 3D STL models on mo
 app/                          # Expo Router pages (file-based routing)
 ├── _layout.tsx               # Root layout — Stack navigator, dark theme, fade transitions
 ├── index.tsx                 # / — Home: file picker, recents, favorites
-├── viewer.tsx                # /viewer — 3D viewer with toolbars
+├── about.tsx                 # /about — About screen with developer profiles
 ├── settings.tsx              # /settings — display/rendering prefs
-└── model-info.tsx            # /model-info — modal with model stats (unused route)
+├── model-info.tsx            # /model-info — modal with model stats
+├── +not-found.tsx            # 404 fallback screen
+└── view/
+    └── [id].tsx              # /view/:id — Dynamic route for file opening
 
-src/
-├── components/
-│   ├── STLViewer.tsx          # Core 3D renderer (GLView + Three.js + custom orbit controls)
-│   ├── ModelStatsPanel.tsx    # Overlay panel with model statistics
-│   ├── IconButton.tsx         # Reusable icon button (active/inactive states)
-│   └── Toggle.tsx             # Custom toggle switch component
-├── hooks/
-│   └── useSTL.ts              # STL file loading, parsing, and state management
-├── storage/
-│   ├── modelStore.ts          # Module-level singleton: current geometry + stats
-│   └── asyncStorage.ts        # AsyncStorage persistence (recents, favorites, settings)
-├── types/
-│   └── index.ts               # ModelStats, ViewerSettings, FileFormat
-└── utils/
-    └── stlUtils.ts            # formatBytes, calculateVolume, calculateArea, computeStats
+components/
+├── STLViewer.tsx             # Core 3D renderer (GLView + Three.js + custom orbit controls)
+├── ModelStatsPanel.tsx       # Overlay panel with model statistics
+├── TransformPanel.tsx        # Model transform controls
+├── FloatingActionButton.tsx # FAB for primary actions
+├── IconButton.tsx            # Reusable icon button (active/inactive states)
+└── Toggle.tsx                # Custom toggle switch component
+
+hooks/
+└── useSTL.ts                 # STL file loading, parsing, and state management
+
+storage/
+├── modelStore.ts             # Module-level singleton: current geometry + stats
+├── pendingStore.ts           # Pending model for file association handoff
+├── settingsStore.ts          # Zustand store for viewer settings
+└── asyncStorage.ts           # AsyncStorage persistence (recents, favorites)
+
+styles/                       # StyleSheet definitions (one file per screen/component)
+├── aboutStyles.ts
+├── floatingActionButtonStyles.ts
+├── iconButtonStyles.ts
+├── indexStyles.ts
+├── layoutStyles.ts
+├── modelInfoStyles.ts
+├── modelStatsPanelStyles.ts
+├── settingsStyles.ts
+├── stlViewerStyles.ts
+├── toggleStyles.ts
+├── transformPanelStyles.ts
+└── viewerStyles.ts
+
+types/
+└── index.ts                  # ModelStats, ViewerSettings, FileFormat
+
+utils/
+├── stlUtils.ts               # formatBytes, calculateVolume, calculateArea, computeStats
+└── fileAssociationService.ts # Android/iOS file association handler
+
+plugins/
+└── withStlAndroidManifest.js # Custom Expo plugin for Android manifest modifications
 ```
 
 ---
@@ -42,21 +70,23 @@ src/
 | Route | Screen | Type |
 |---|---|---|
 | `/` | HomeScreen (file picker, recents, favorites) | Stack |
-| `/viewer` | ViewerScreen (3D viewer) | Stack |
+| `/view/:id` | ViewerScreen (3D viewer with file loaded by ID) | Stack |
 | `/settings` | SettingsScreen (display preferences) | Stack |
+| `/about` | AboutScreen (developer profiles) | Stack |
 | `/model-info` | ModelInfoScreen (statistics modal) | Modal (unused in favor of in-app overlay) |
 
-**Flow:** `index` (pick file / tap recent) → `/viewer` → (overlay `ModelStatsPanel` or screenshot). Settings gear on home → `/settings`.
+**Flow:** `index` (pick file / tap recent) → `/view/${id}` → (overlay `ModelStatsPanel` or screenshot). Settings gear on home → `/settings`. File associations route through `pendingStore` → `/view/${id}`.
 
 ---
 
 ## State Management
 
-Three layers, no external state library:
+Four layers:
 
 1. **Local `useState`**: Per-screen UI state (recents/favorites lists, viewer settings, loading flags).
 2. **Module singleton (`modelStore.ts`)**: Holds the current `THREE.BufferGeometry` and `ModelStats`. The home screen writes it after parsing; the viewer reads it on mount (since geometry can't be serialized via route params).
-3. **AsyncStorage (`asyncStorage.ts`)**: Persists recents (last 10), favorites, viewer settings, and last-opened model metadata across sessions.
+3. **Zustand (`settingsStore.ts`)**: Persistent viewer settings (wireframe, edges, grid, axes, camera type, background color, model color, intensity).
+4. **AsyncStorage (`asyncStorage.ts`)**: Persists recents (last 10), favorites, and last-opened model metadata across sessions.
 
 **Data flow on file open:**
 1. `HomeScreen.handlePickFile()` → `DocumentPicker.getDocumentAsync()`
@@ -66,8 +96,15 @@ Three layers, no external state library:
    - Computes stats via `computeStats()`
    - Writes to `modelStore` singleton
    - Persists to AsyncStorage (recents + last model)
-   - Calls `router.push("/viewer")`
+   - Stores ID in `pendingStore`
+   - Calls `router.push("/view/${id}")`
 3. `ViewerScreen` reads `getGeometry()` and `getStats()` from `modelStore`
+
+**File association flow:**
+1. External app opens STL file → Android/iOS intent
+2. `fileAssociationService.ts` captures intent, saves file to cache
+3. Writes file metadata to `pendingStore`
+4. `_layout.tsx` detects pending model on mount → routes to `/view/${id}`
 
 ---
 
@@ -111,7 +148,8 @@ Three layers, no external state library:
 | `expo-file-system` | Read file as ArrayBuffer |
 | `expo-router` | File-based navigation |
 | `expo-sharing` | Native share sheet for screenshots |
-| `@react-native-async-storage/async-storage` | Persistence for recents/favorites/settings |
+| `@react-native-async-storage/async-storage` | Persistence for recents/favorites |
+| `zustand` | Settings state management |
 | `react-native-reanimated` | Babel plugin registered; not explicitly used in screen code |
 | `react-native-gesture-handler` | Root wrapper only (`GestureHandlerRootView`) |
 

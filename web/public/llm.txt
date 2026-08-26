@@ -122,7 +122,7 @@ PWA Support:
 4. FILE STRUCTURE
 ================================================================================
 
-android-stl-3d-viewer - web/
+stl-viewer-mobile - web/
 ├── index.html                          Main HTML entry point (Vite)
 ├── package.json                        Project dependencies & scripts
 ├── package-lock.json                   Locked dependency versions
@@ -162,7 +162,8 @@ android-stl-3d-viewer - web/
 
   Path          Component         Description
   ─────────     ──────────────    ──────────────────────────────────────────
-  /             Home              Main STL viewer with sidebar, viewport, toolbar
+  /             Redirect          Redirects to /app
+  /app          Home              Main STL viewer with sidebar, viewport, toolbar
   /privacy      PrivacyPolicy     Full privacy policy document
   /terms        TermsOfService    Full terms of service document
 
