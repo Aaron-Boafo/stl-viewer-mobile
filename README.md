@@ -101,9 +101,10 @@ stl-viewer-mobile/
 │   ├── app/                        # Expo Router pages
 │   │   ├── _layout.tsx             # Root Stack navigator
 │   │   ├── index.tsx               # Home: file picker, recents, favorites
-│   │   ├── viewer.tsx              # 3D viewer with toolbars
+│   │   ├── about.tsx               # About screen
 │   │   ├── settings.tsx            # Display / rendering preferences
 │   │   ├── model-info.tsx          # Model statistics modal
+│   │   ├── +not-found.tsx          # 404 fallback screen
 │   │   └── view/[id].tsx           # Dynamic route for file opening
 │   ├── components/                 # Reusable UI components
 │   │   ├── STLViewer.tsx           # Core 3D renderer (GLView + Three.js)
@@ -287,7 +288,7 @@ STL Pro Viewer is built with a **privacy-first** architecture:
 - No analytics, tracking, or cookies
 - Recent file data stored locally only (AsyncStorage on mobile, IndexedDB on web)
 
-See [Privacy Policy](web/public/llm.txt#privacy-policy) for full details.
+See [Privacy Policy](web/public/llm.txt) for full details.
 
 ---
 

@@ -21,14 +21,9 @@ import {
 import { useSTL } from './hooks/useSTL';
 import { Viewer } from './features/viewer/Viewer';
 import { ModelStats, formatBytes } from './utils/stlUtils';
-import { clsx, type ClassValue } from 'clsx';
-import { twMerge } from 'tailwind-merge';
+import { cn } from './utils/cn';
 import PrivacyPolicy from './pages/PrivacyPolicy';
 import TermsOfService from './pages/TermsOfService';
-
-function cn(...inputs: ClassValue[]) {
-  return twMerge(clsx(inputs));
-}
 
 const Home: React.FC = () => {
   const { geometry, stats, loading, error, loadSTL, loadRecent, clearAllRecent, clearModel } = useSTL();
