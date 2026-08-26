@@ -2,7 +2,7 @@
   "expo": {
     "name": "STL Viewer",
     "slug": "stl-viewer-mobile",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "orientation": "default",
     "icon": "./assets/icons/ios/AppIcon~ios-marketing.png",
     "userInterfaceStyle": "dark",
@@ -27,15 +27,9 @@
           {
             "UTTypeIdentifier": "public.standard-tessellated-geometry-format",
             "UTTypeDescription": "Stereolithography 3D Model",
-            "UTTypeConformsTo": [
-              "public.data",
-              "public.3d-content"
-            ],
+            "UTTypeConformsTo": ["public.data", "public.3d-content"],
             "UTTypeTagSpecification": {
-              "public.filename-extension": [
-                "stl",
-                "STL"
-              ],
+              "public.filename-extension": ["stl", "STL"],
               "public.mime-type": [
                 "model/stl",
                 "application/sla",
@@ -46,15 +40,9 @@
           {
             "UTTypeIdentifier": "public.standard-tesselated-geometry-format",
             "UTTypeDescription": "Stereolithography 3D Model",
-            "UTTypeConformsTo": [
-              "public.data",
-              "public.3d-content"
-            ],
+            "UTTypeConformsTo": ["public.data", "public.3d-content"],
             "UTTypeTagSpecification": {
-              "public.filename-extension": [
-                "stl",
-                "STL"
-              ],
+              "public.filename-extension": ["stl", "STL"],
               "public.mime-type": [
                 "model/stl",
                 "application/sla",
@@ -66,6 +54,7 @@
       }
     },
     "android": {
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#0a0a0a",
         "foregroundImage": "./assets/icons/android/res/mipmap-mdpi/ic_launcher_foreground.png",
